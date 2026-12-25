@@ -1,0 +1,65 @@
+[package]
+name = "quetzal_app"
+description = "Quetzal: the notes app of the ecosystem (GPUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "quetzal"
+path = "src/main.rs"
+
+[dependencies]
+quetzal_vault.workspace = true
+quetzal_graph.workspace = true
+quetzal_mcp.workspace = true
+eco_notes.workspace = true
+eco_link.workspace = true
+eco_project.workspace = true
+eco_tasks.workspace = true
+eco_canvas.workspace = true
+eco_sketch.workspace = true
+# Boards as PNG and SVG, decoded pictures and turned text as glyph outlines (same repo).
+eco_export = { path = "../../../eco/crates/eco_export" }
+gpui.workspace = true
+mk_theme.workspace = true
+mk_icons.workspace = true
+mk_ui.workspace = true
+thiserror.workspace = true
+anyhow = "1"
+async-channel = "2"
+dirs = "5"
+futures = "0.3"
+# gpui's own tessellator (already built with it): whiteboard triangles are kept between frames,
+# which gpui's `PathBuilder` cannot do.
+lyon = "1"
+# Pictures of a board: the frames gpui paints, and the clipboard's raw bitmaps (both already in the
+# tree with gpui and eco_export).
+image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
+base64 = "0.22"
+pulldown-cmark = { version = "0.13", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The recycle bin of deleted whiteboards (already in the dependency tree).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "gif", "webp"] }
+rusqlite.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

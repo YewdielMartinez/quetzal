@@ -1,0 +1,51 @@
+# Compilación
+/target/
+**/*.rs.bk
+*.pdb
+
+# Override local de las librerías
+/.cargo/config.toml
+
+# Instalador generado
+/packaging/installer/dist/
+/packaging/installer/stage/
+
+# Resultados de benchmarks (dependen de la máquina)
+/bench/results/
+
+# Documentación interna (planes, diseños y encargos); la guía de agentes sí se publica
+/docs/*
+!/docs/agentes.md
+
+# Python de las herramientas
+__pycache__/
+*.pyc
+
+# Restos de merges y parches
+*.orig
+*.rej
+*.bak
+
+# Entorno, datos locales y secretos
+.env
+.env.*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.claude/settings.local.json
+/.selachi/
+
+# Logs sueltos
+*.log
+*.stderr
+
+# Editores y sistema
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store

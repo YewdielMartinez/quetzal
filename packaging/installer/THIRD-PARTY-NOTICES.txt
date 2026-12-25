@@ -1,0 +1,34 @@
+Quetzal - third-party notices / Avisos de terceros
+=================================================
+
+Quetzal bundles or links the following components. Their licenses are in the "licenses" folder next to
+this file; THIRD-PARTY-LICENSES.txt lists every third-party Rust crate linked into the executable
+with its SPDX license and repository.
+
+1. GPUI (UI framework)
+   Copyright 2022 - 2025 Zed Industries, Inc. Licensed under the Apache License, Version 2.0.
+   Quetzal uses a locally modified copy of gpui from motion-kit-gpui (on-demand frame clock and
+   lazy path textures; modified files carry that notice).
+   Full text: licenses\LICENSE-APACHE-gpui.txt
+
+2. DM Sans (embedded font, 400/500/600)
+   Copyright (c) The DM Sans Project Authors. SIL Open Font License 1.1.
+   Full text: licenses\OFL-DMSans.txt
+
+3. Geist Mono (embedded font, 400/500)
+   Copyright (c) The Geist Project Authors. SIL Open Font License 1.1.
+   Full text: licenses\OFL-GeistMono.txt
+
+4. Excalifont (embedded font, whiteboard handwriting)
+   Copyright (c) 2024 by Excalidraw. SIL Open Font License 1.1. Converted from WOFF2 to TTF.
+   Full text: licenses\OFL-Excalifont.txt
+
+5. rough.js and perfect-freehand (whiteboard strokes, ported to Rust in eco_sketch)
+   Copyright (c) 2019 Preet Shihn; Copyright (c) 2021 Stephen Ruiz Ltd. MIT License.
+   Full text: licenses\MIT-eco_sketch.txt
+
+6. Other Rust crates (MIT, Apache-2.0, BSD, ISC, Unicode, Zlib, etc.)
+   See THIRD-PARTY-LICENSES.txt for the name, version, license and repository of each one.
+   Full texts: licenses\RUST-CRATES.txt
+
+Quetzal itself: MIT, see LICENSE.txt.

@@ -1,0 +1,25 @@
+[package]
+name = "quetzal_vault"
+description = "In-memory index of a notes vault and its mounted folders (no GPUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quetzal_graph.workspace = true
+eco_canvas.workspace = true
+eco_link.workspace = true
+eco_notes.workspace = true
+eco_project.workspace = true
+eco_tasks.workspace = true
+ignore.workspace = true
+serde_json.workspace = true
+notify.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

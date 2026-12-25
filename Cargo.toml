@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2021"
+version = "0.0.3"
+license = "MIT"
+
+[workspace.dependencies]
+quetzal_graph = { path = "crates/quetzal_graph" }
+quetzal_mcp = { path = "crates/quetzal_mcp" }
+quetzal_vault = { path = "crates/quetzal_vault" }
+# Shared notes format of the ecosystem (repo `terminal/eco`).
+eco_notes = { path = "../eco/crates/eco_notes" }
+# The local link between the three apps (same repo).
+eco_link = { path = "../eco/crates/eco_link" }
+# Whiteboards: the `.excalidraw` files and their hand drawn paths (same repo).
+eco_canvas = { path = "../eco/crates/eco_canvas" }
+eco_sketch = { path = "../eco/crates/eco_sketch" }
+# Task, plan and project identity rules (same repo).
+eco_project = { path = "../eco/crates/eco_project" }
+eco_tasks = { path = "../eco/crates/eco_tasks" }
+# `.gitignore` matching for project documentation.
+ignore = "0.4"
+serde_json = "1"
+notify = "9"
+# Same version as Selachi, whose `state.db` holds the project list.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# UI library (own repo). `../.cargo/config.toml` redirects it to the local checkout.
+gpui = "0.2.2"
+mk_theme = { git = "https://github.com/YewdielMartinez/motion-kit-gpui", branch = "main" }
+mk_icons = { git = "https://github.com/YewdielMartinez/motion-kit-gpui", branch = "main" }
+mk_ui = { git = "https://github.com/YewdielMartinez/motion-kit-gpui", branch = "main" }
+mk_panels = { git = "https://github.com/YewdielMartinez/motion-kit-gpui", branch = "main" }
+thiserror = "2"
+
+[workspace.lints.clippy]
+perf = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# Line numbers in panics, without the gigabytes of full debug info.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

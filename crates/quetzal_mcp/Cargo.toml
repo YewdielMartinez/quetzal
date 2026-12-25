@@ -1,0 +1,21 @@
+[package]
+name = "quetzal_mcp"
+description = "Quetzal's MCP server over stdio: tasks, plans, boards, canvases and notes for coding agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+quetzal_vault.workspace = true
+eco_canvas.workspace = true
+eco_link.workspace = true
+eco_notes.workspace = true
+eco_project.workspace = true
+eco_tasks.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

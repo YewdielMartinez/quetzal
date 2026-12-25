@@ -1,0 +1,203 @@
+//! Development: start in a given state, to take pictures. Not in the help.
+
+use gpui::Context;
+
+use super::QuetzalApp;
+use quetzal_vault::{Root, RootKind};
+
+/// Development (`--demo-caret`, `--demo-select`, `--open-help`): a state to take a picture of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Demo {
+    /// Puts the caret after this text.
+    pub caret: Option<String>,
+    /// Selects this text.
+    pub select: Option<String>,
+    pub help: bool,
+    /// `--open-board[=list|mine|settings]`.
+    pub board: Option<String>,
+    /// `--open-task <title>`.
+    pub task: Option<String>,
+    /// `--open-plans`.
+    pub plans: bool,
+    /// `--focus-mode`.
+    pub focus: bool,
+    /// `--demo-project <folder>`: mounts it as Selachi's projects are.
+    pub project: Option<std::path::PathBuf>,
+    /// `--open-note <name>`, and what to do on it: `--open-split`, `--review-panel` or
+    /// `--demo-rename <name>`.
+    pub note: Option<String>,
+    pub split: bool,
+    pub sheet: bool,
+    /// `--demo-changes`: the box of "Pedir cambios".
+    pub changes: bool,
+    pub rename: Option<String>,
+    /// `--open-documents`: the list of documents.
+    pub documents: bool,
+    /// `--open-canvas <path>`, and `--canvas-bench` to measure it.
+    pub canvas: Option<std::path::PathBuf>,
+    pub bench: bool,
+    /// `--open-canvases`: the list of boards.
+    pub canvases: bool,
+    /// `--canvas-demo <state>`, with `--open-canvas`.
+    pub canvas_demo: Option<String>,
+    /// `--demo-import <path>`: imports it, to show the report.
+    pub import: Option<std::path::PathBuf>,
+    /// `--scroll-bench`, with `--open-note`.
+    pub scroll: bool,
+}
+
+impl QuetzalApp {
+    /// Development: see [`Demo`].
+    pub(super) fn seed_demo(&mut self, cx: &mut Context<Self>) {
+        let mut demo = std::mem::take(&mut self.typing.demo);
+        if let Some(project) = demo.project.take() {
+            self.mount_demo(project, demo, cx);
+            return;
+        }
+        if let Some(path) = demo.import.take() {
+            self.canvas.open = true;
+            self.import_boards(vec![path], cx);
+        }
+        if std::mem::take(&mut demo.scroll) {
+            self.scroll_bench = Some(Default::default());
+        }
+        self.seed_review(&mut demo, cx);
+        self.seed_canvas(&mut demo, cx);
+        self.seed_board(demo.board.take(), demo.task.take(), cx);
+        if demo.plans || demo.focus {
+            let (window, plans, focus) = (self.window, demo.plans, demo.focus);
+            cx.defer(move |cx| {
+                // A failed update means the window is gone.
+                let _ = window.update(cx, |app, window, cx| {
+                    if plans {
+                        app.go_to(super::Nav::Plans, window, cx);
+                    }
+                    if focus {
+                        app.toggle_focus_mode(cx);
+                    }
+                });
+            });
+        }
+        if demo.caret.is_none() && demo.select.is_none() && !demo.help {
+            return;
+        }
+        if let Some(editor) = self.tabs.active().map(|t| t.editor.clone()) {
+            let text = editor.read(cx).text().to_string();
+            let select = demo
+                .select
+                .and_then(|s| text.find(&s).map(|at| at..at + s.len()));
+            let caret = demo
+                .caret
+                .and_then(|s| text.find(&s).map(|at| at + s.len()));
+            if let Some(range) = select {
+                editor.update(cx, |field, cx| field.set_selection(range, cx));
+            } else if let Some(at) = caret {
+                editor.update(cx, |field, cx| field.set_caret(at, cx));
+                self.refresh_completion(&editor, true, cx);
+            }
+        }
+        let (window, help) = (self.window, demo.help);
+        cx.defer(move |cx| {
+            // A failed update means the window is gone.
+            let _ = window.update(cx, |app, window, cx| {
+                app.focus_editor(window, cx);
+                if help {
+                    app.open_help(window, cx);
+                }
+            });
+        });
+    }
+
+    /// A board or the list of boards.
+    fn seed_canvas(&mut self, demo: &mut Demo, cx: &mut Context<Self>) {
+        let (path, bench) = (demo.canvas.take(), std::mem::take(&mut demo.bench));
+        let list = std::mem::take(&mut demo.canvases);
+        let state = demo.canvas_demo.take();
+        if path.is_none() && !list {
+            return;
+        }
+        let window = self.window;
+        cx.defer(move |cx| {
+            // A failed update means the window is gone.
+            let _ = window.update(cx, |app, window, cx| match path {
+                Some(path) => {
+                    let path = std::path::absolute(&path).unwrap_or(path);
+                    app.open_canvas(path, window, cx);
+                    // The panel of the board's links is the window's.
+                    app.canvas.side_shown = state.as_deref() == Some("links");
+                    if state.as_deref() == Some("convert-menu") {
+                        app.tasks.menu = Some("convert-column".into());
+                    }
+                    app.canvas.view.update(cx, |view, _| view.demo = state);
+                    if bench {
+                        app.canvas
+                            .view
+                            .update(cx, |view, _| view.bench = Some(Default::default()));
+                    }
+                }
+                None => app.go_to(super::Nav::Canvases, window, cx),
+            });
+        });
+    }
+
+    fn mount_demo(&mut self, project: std::path::PathBuf, demo: Demo, cx: &mut Context<Self>) {
+        let Some(service) = &self.service else {
+            return;
+        };
+        let name = project
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let notes = eco_notes::project_notes_dir(&project);
+        let mounted = service.mount(vec![
+            Root::new(notes, RootKind::SelachiProject { name: name.clone() }),
+            Root::project_docs(&project, name, Vec::new()),
+        ]);
+        cx.spawn(async move |this, cx| {
+            let Ok((_, changes)) = mounted.await else {
+                return;
+            };
+            // A failed update means the window is gone.
+            let _ = this.update(cx, |app, cx| {
+                app.on_changes(&changes, cx);
+                app.typing.demo = demo;
+                app.seed_demo(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The plan and document states.
+    fn seed_review(&mut self, demo: &mut Demo, cx: &mut Context<Self>) {
+        let (note, rename) = (demo.note.take(), demo.rename.take());
+        let (split, sheet, documents) = (demo.split, demo.sheet, demo.documents);
+        let changes = demo.changes;
+        if note.is_none() && !documents {
+            return;
+        }
+        let window = self.window;
+        cx.defer(move |cx| {
+            // A failed update means the window is gone.
+            let _ = window.update(cx, |app, window, cx| {
+                if documents {
+                    app.go_to(super::Nav::Plans, window, cx);
+                    app.show_documents(true, cx);
+                }
+                let found = note.and_then(|n| app.service.as_ref()?.read().resolve_link(&n));
+                let Some(id) = found else {
+                    return;
+                };
+                app.open_note(&id, window, cx);
+                if let Some(name) = rename {
+                    app.rename_note(id, name, cx);
+                }
+                app.planning.sheet = sheet;
+                if split {
+                    app.open_split(cx);
+                }
+                if changes {
+                    app.open_comment(true, window, cx);
+                }
+            });
+        });
+    }
+}

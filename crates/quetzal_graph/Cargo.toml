@@ -1,0 +1,11 @@
+[package]
+name = "quetzal_graph"
+description = "Graph model and force-directed layout for Quetzal (no GPUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
