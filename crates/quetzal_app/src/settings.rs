@@ -316,9 +316,22 @@ pub struct Settings {
     /// The style of new elements, the grid and the guides.
     #[serde(deserialize_with = "lenient")]
     pub canvas: CanvasPrefs,
+    /// Export and copy boards with the colours of the dark screen.
+    #[serde(deserialize_with = "lenient")]
+    pub export_dark: bool,
+    /// Folder of the vault for the diary, `/`-separated.
+    #[serde(deserialize_with = "lenient")]
+    pub journal_folder: String,
+    /// Agents may write in the diary.
+    #[serde(deserialize_with = "lenient_on")]
+    pub journal_agents: bool,
+    /// Open today's note when the app starts.
+    #[serde(deserialize_with = "lenient")]
+    pub open_today: bool,
 }
 
 pub const DAILY_FORMAT: &str = "YYYY-MM-DD";
+pub const JOURNAL_FOLDER: &str = "Diario";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -349,6 +362,10 @@ impl Default for Settings {
             tasks: TaskPrefs::default(),
             canvas_stroke: CanvasStroke::default(),
             canvas: CanvasPrefs::default(),
+            export_dark: false,
+            journal_folder: JOURNAL_FOLDER.into(),
+            journal_agents: true,
+            open_today: false,
         }
     }
 }
@@ -392,6 +409,9 @@ impl Settings {
         if daily_name(&self.daily_format, (2000, 1, 1)).is_none() {
             self.daily_format = DAILY_FORMAT.into();
         }
+        self.journal_folder = folder_name(&self.journal_folder)
+            .filter(|folder| !folder.is_empty())
+            .unwrap_or_else(|| JOURNAL_FOLDER.into());
     }
 }
 

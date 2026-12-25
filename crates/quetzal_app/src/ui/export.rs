@@ -68,7 +68,7 @@ impl QuetzalApp {
             .overflow_hidden()
             .rounded(px(8.0))
             // The colours of the export, whatever the theme.
-            .bg(gpui::white())
+            .bg(state.preview_background())
             .children(state.preview.clone().map(|picture| {
                 img(ImageSource::Render(picture))
                     .max_w_full()
@@ -105,6 +105,12 @@ impl QuetzalApp {
                     |i| SetExport::Scale(i as u8 + 1),
                 )))
             })
+            .child(row("Colores").child(segments(
+                "export-colors",
+                &["Claros", "Oscuros"],
+                usize::from(state.dark),
+                |i| SetExport::Dark(i == 1),
+            )))
             .when(!state.selection.is_empty(), |d| {
                 d.child(row("Contenido").child(segments(
                     "export-scope",
@@ -129,7 +135,6 @@ impl QuetzalApp {
                 div()
                     .text_size(px(theme.typography.ui_size_sm))
                     .text_color(c.muted)
-                    .child("Se exporta con los colores claros.")
                     .child(format!("{}   {size}", state.file_name())),
             )
             .children(

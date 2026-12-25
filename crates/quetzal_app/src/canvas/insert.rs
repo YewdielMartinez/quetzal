@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::os_clipboard;
 use super::{clock, CanvasEvent, CanvasView};
+use crate::tree::FileRef;
 
 /// Between two pictures placed together, in scene units.
 const GAP: f64 = 20.0;
@@ -24,6 +25,9 @@ const PER_ROW: usize = 5;
 const MAX_AT_ONCE: usize = 100;
 /// The pictures of a board, as text in its file: under its 50 MB limit, with room for the rest.
 const MAX_BOARD_PICTURES: usize = 46 * 1024 * 1024;
+
+/// A file of the tree being dragged, on its way to the board.
+pub struct DraggedFile(pub FileRef);
 
 pub enum Source {
     Path(PathBuf),
@@ -297,6 +301,13 @@ impl CanvasView {
             ));
         }
         self.add_files(others, at, window, cx);
+    }
+
+    /// A file of the tree was dropped on the board; the app knows what it is.
+    pub(super) fn drop_dragged(&mut self, file: FileRef, at: Point, cx: &mut Context<Self>) {
+        if !self.modal && self.board.is_some() {
+            cx.emit(CanvasEvent::Dropped(file, at));
+        }
     }
 
     /// "Insertar imagen": asks for the files.

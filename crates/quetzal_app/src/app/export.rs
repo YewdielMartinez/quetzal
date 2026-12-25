@@ -7,7 +7,7 @@ use std::sync::Arc;
 use eco_canvas::{ElementId, Scene};
 use eco_export::ExportSize;
 use gpui::{
-    AppContext as _, ClipboardItem, Context, Image, ImageFormat, RenderImage, Task, Window,
+    AppContext as _, ClipboardItem, Context, Hsla, Image, ImageFormat, RenderImage, Task, Window,
 };
 use mk_ui::toast::Toast;
 
@@ -30,6 +30,7 @@ pub struct Export {
     pub scale: u8,
     pub background: bool,
     pub embed: bool,
+    pub dark: bool,
     /// Of the PNG at 1x, 2x and 3x, once computed.
     pub sizes: Option<Result<[ExportSize; 3], String>>,
     pub preview: Option<Arc<RenderImage>>,
@@ -44,6 +45,7 @@ pub enum Set {
     Scale(u8),
     Background(bool),
     Embed(bool),
+    Dark(bool),
 }
 
 impl Export {
@@ -57,7 +59,12 @@ impl Export {
             ids: self.only_selection.then(|| self.selection.clone()),
             background: self.background,
             embed: self.embed,
+            dark: self.dark,
         }
+    }
+
+    pub fn preview_background(&self) -> Hsla {
+        export::preview_background(&self.scene, self.dark)
     }
 
     pub fn file_name(&self) -> String {
@@ -136,6 +143,7 @@ impl QuetzalApp {
             scale: 2,
             background: true,
             embed: true,
+            dark: self.settings.export_dark,
             sizes: None,
             preview: None,
             _task: None,
@@ -147,13 +155,18 @@ impl QuetzalApp {
         let Some(Dialog::Export(state)) = &mut self.dialog else {
             return;
         };
-        let redo = matches!(set, Set::Selection(_) | Set::Background(_));
+        let redo = matches!(set, Set::Selection(_) | Set::Background(_) | Set::Dark(_));
         match set {
             Set::Selection(on) => state.only_selection = on && !state.selection.is_empty(),
             Set::Svg(on) => state.svg = on,
             Set::Scale(scale) => state.scale = scale.clamp(1, 3),
             Set::Background(on) => state.background = on,
             Set::Embed(on) => state.embed = on,
+            Set::Dark(on) => state.dark = on,
+        }
+        if let Set::Dark(on) = set {
+            self.settings.export_dark = on;
+            self.persist_soon(cx);
         }
         if redo {
             self.measure_export(cx);
@@ -234,7 +247,8 @@ impl QuetzalApp {
             return;
         };
         let ids = (!selection.is_empty()).then_some(selection);
-        let work = cx.background_spawn(async move { export::for_clipboard(&scene, ids) });
+        let dark = self.settings.export_dark;
+        let work = cx.background_spawn(async move { export::for_clipboard(&scene, ids, dark) });
         cx.spawn(async move |this, cx| {
             let png = work.await;
             // A failed update means the window is gone.
@@ -242,7 +256,7 @@ impl QuetzalApp {
                 Ok(bytes) => {
                     let image = Image::from_bytes(ImageFormat::Png, bytes);
                     cx.write_to_clipboard(ClipboardItem::new_image(&image));
-                    app.toast(Toast::success("Copiada como imagen (colores claros)"), cx);
+                    app.toast(Toast::success(export::copied_notice(dark)), cx);
                 }
                 Err(e) => app.notify_user(format!("No se pudo copiar: {e}"), cx),
             });

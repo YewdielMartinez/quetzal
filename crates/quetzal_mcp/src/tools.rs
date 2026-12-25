@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::session::Session;
-use crate::{canvases, notes, plans, tasks};
+use crate::{canvases, journal, notes, plans, tasks};
 
 pub fn call(session: &mut Session, name: &str, args: &Value) -> Result<Value, String> {
     match name {
@@ -23,6 +23,8 @@ pub fn call(session: &mut Session, name: &str, args: &Value) -> Result<Value, St
         "read_canvas" => canvases::read(session, args),
         "create_canvas" => canvases::create(session, args),
         "add_to_canvas" => canvases::add(session, args),
+        "log_day" => journal::log(session, args),
+        "read_days" => journal::read(session, args),
         _ => Err(format!("No existe la herramienta «{name}».")),
     }
 }
@@ -241,6 +243,30 @@ pub fn definitions() -> Vec<Value> {
                 "direction": direction,
             }),
             &["canvas"],
+        ),
+        tool(
+            "log_day",
+            "Anota en el diario de hoy algo que una persona querría leer en las notas de una versión. Solo agrega.",
+            json!({
+                "kind": { "type": "string", "enum": ["agregado", "cambiado", "corregido", "quitado", "interno"],
+                    "description": "interno no sale en los resúmenes de versión." },
+                "text": text("Una línea, máximo 500 caracteres."),
+                "project": project,
+                "task": text("Id (t-…) de una tarea de ese proyecto; queda vinculada."),
+            }),
+            &["kind", "text"],
+        ),
+        tool(
+            "read_days",
+            "Lo anotado por agentes y las tareas terminadas de un periodo (máximo 92 días). No incluye el diario del usuario.",
+            json!({
+                "from": text("AAAA-MM-DD."),
+                "to": text("AAAA-MM-DD, incluido."),
+                "project": text("Proyecto, «personal» o «all». Sin él: el de esta carpeta, o todos."),
+                "offset": number("Desde qué resultado."),
+                "limit": number("Máximo 50."),
+            }),
+            &["from", "to"],
         ),
     ]
 }

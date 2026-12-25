@@ -46,7 +46,13 @@ impl World {
                 Root::new(vault.clone(), RootKind::Vault),
                 Root::new(notes, kind),
             ];
-            Ok(Config { vault, roots })
+            Ok(Config {
+                vault,
+                roots,
+                journal_folder: "Diario".into(),
+                daily_format: "YYYY-MM-DD".into(),
+                journal_agents: true,
+            })
         };
         Session::new(self.root.join("demo"), Box::new(load))
     }

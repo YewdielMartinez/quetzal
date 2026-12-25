@@ -8,7 +8,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use eco_canvas::store::{self as file, MAX_BYTES};
-use eco_canvas::{kayro_titles, CanvasError, ImportReport};
+use eco_canvas::{kayro_boards, kayro_titles, CanvasError, ImportReport};
 
 use super::store::{self, EXTENSION};
 
@@ -91,33 +91,58 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<Found>) {
     }
 }
 
-/// The card titles of the `manifest.json` next to the file, or next to its folder (Kayro keeps
-/// its boards in `canvases/`).
-fn titles(
-    path: &Path,
-    known: &mut HashMap<PathBuf, HashMap<String, String>>,
-) -> HashMap<String, String> {
-    let folders = path.ancestors().skip(1).take(2);
-    for folder in folders {
+/// What a Kayro `manifest.json` says.
+#[derive(Default)]
+struct Manifest {
+    /// Object id to title, for the cards.
+    titles: HashMap<String, String>,
+    /// Board path, from the manifest's folder, to title.
+    boards: HashMap<String, String>,
+}
+
+/// The manifest of each folder looked into.
+type Manifests = HashMap<PathBuf, Manifest>;
+
+/// The card titles and the board title that the `manifest.json` next to the file, or next to its
+/// folder (Kayro keeps its boards in `canvases/`), has for it.
+fn named(path: &Path, known: &mut Manifests) -> (HashMap<String, String>, Option<String>) {
+    let (mut titles, mut board) = (HashMap::new(), None);
+    for folder in path.ancestors().skip(1).take(2) {
         let found = known.entry(folder.to_path_buf()).or_insert_with(|| {
             read(&folder.join("manifest.json"), MAX_MANIFEST)
                 .ok()
                 .and_then(|b| String::from_utf8(b).ok())
-                .map(|text| kayro_titles(&text))
+                .map(|text| Manifest {
+                    titles: kayro_titles(&text),
+                    boards: kayro_boards(&text),
+                })
                 .unwrap_or_default()
         });
-        if !found.is_empty() {
-            return found.clone();
+        if titles.is_empty() {
+            titles.clone_from(&found.titles);
+        }
+        if board.is_none() {
+            board = path
+                .strip_prefix(folder)
+                .ok()
+                .and_then(|rel| found.boards.get(&rel.to_string_lossy().replace('\\', "/")))
+                .cloned();
         }
     }
-    HashMap::new()
+    (titles, board)
 }
 
-/// A file name Windows takes, out of the name of the source.
-fn board_name(path: &Path) -> String {
-    let stem = store::name_of(path);
+/// A file name Windows takes, out of the board's title or the name of the source.
+fn board_name(path: &Path, title: Option<&str>) -> String {
+    title
+        .and_then(clean_name)
+        .or_else(|| clean_name(&store::name_of(path)))
+        .unwrap_or_else(|| "Pizarra importada".into())
+}
+
+fn clean_name(stem: &str) -> Option<String> {
     // `board.excalidraw.png`, as Excalidraw names its pictures.
-    let stem = stem.strip_suffix(".excalidraw").unwrap_or(&stem);
+    let stem = stem.strip_suffix(".excalidraw").unwrap_or(stem);
     let clean: String = stem
         .chars()
         .map(|c| {
@@ -130,11 +155,7 @@ fn board_name(path: &Path) -> String {
         .take(100)
         .collect();
     let clean = clean.trim_matches([' ', '.']);
-    if store::valid_name(clean).is_ok() {
-        clean.to_string()
-    } else {
-        "Pizarra importada".into()
-    }
+    store::valid_name(clean).is_ok().then(|| clean.to_string())
 }
 
 /// Writes a new board, numbering the name while it is taken.
@@ -180,11 +201,15 @@ pub fn run(sources: &[PathBuf], folder: &Path, seed: u64) -> Report {
             continue;
         }
         let limit = if picture { MAX_PICTURE } else { MAX_BYTES };
-        let titles = titles(&path, &mut known);
+        let (titles, title) = named(&path, &mut known);
         let imported = read(&path, limit).and_then(|bytes| {
             let imported = eco_canvas::import(&bytes, &titles, seed.wrapping_add(i as u64))
                 .map_err(|e| e.to_string())?;
-            let name = create(folder, &board_name(&path), &imported.scene)?;
+            let name = create(
+                folder,
+                &board_name(&path, title.as_deref()),
+                &imported.scene,
+            )?;
             Ok((name, imported.report))
         });
         match imported {
@@ -294,6 +319,46 @@ mod tests {
         assert!(report.imported.is_empty());
         assert_eq!(report.failed.len(), 3);
         assert!(report.lines()[0].starts_with("No se importó ninguna"));
-        assert_eq!(board_name(Path::new("a[1].excalidraw.png")), "a 1");
+        assert_eq!(board_name(Path::new("a[1].excalidraw.png"), None), "a 1");
+    }
+
+    #[test]
+    fn kayro_boards_are_named_after_their_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        let export = dir.path().join("export");
+        fs::create_dir_all(export.join("canvases")).unwrap();
+        fs::write(
+            export.join("manifest.json"),
+            r#"{"canvases":[
+                {"id":"1","title":"Plan: diseño","path":"canvases/plan-diseno.excalidraw"},
+                {"id":"2","title":"Plan: diseño","path":"canvases\\otro.excalidraw"},
+                {"id":"3","title":"  ","path":"canvases/vacio.excalidraw"},
+                {"id":"4","title":"///","path":"canvases/raro.excalidraw"}]}"#,
+        )
+        .unwrap();
+        for name in ["plan-diseno", "otro", "vacio", "raro", "suelto"] {
+            fs::write(export.join(format!("canvases/{name}.excalidraw")), BOARD).unwrap();
+        }
+        // The manifest one folder up, then the same folder chosen file by file.
+        let into = dir.path().join("Pizarras");
+        let report = run(std::slice::from_ref(&export), &into, 1);
+        let names: Vec<&str> = report.imported.iter().map(|i| i.0.as_str()).collect();
+        // In the order of the files.
+        assert_eq!(
+            names,
+            ["Plan  diseño", "Plan  diseño 2", "raro", "suelto", "vacio"]
+        );
+        let one = export.join("canvases/plan-diseno.excalidraw");
+        let report = run(&[one], &into, 1);
+        assert_eq!(report.imported[0].0, "Plan  diseño 3");
+
+        // Next to the manifest.
+        fs::write(
+            export.join("canvases/manifest.json"),
+            r#"{"canvases":[{"title":"Al lado","path":"suelto.excalidraw"}]}"#,
+        )
+        .unwrap();
+        let report = run(&[export.join("canvases/suelto.excalidraw")], &into, 1);
+        assert_eq!(report.imported[0].0, "Al lado");
     }
 }

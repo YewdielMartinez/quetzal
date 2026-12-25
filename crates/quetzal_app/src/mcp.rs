@@ -36,7 +36,13 @@ pub fn run(args: Args) -> Result<(), String> {
         for warning in warnings {
             eprintln!("quetzal --mcp: {warning}");
         }
-        Ok(quetzal_mcp::Config { vault, roots })
+        Ok(quetzal_mcp::Config {
+            vault,
+            roots,
+            journal_folder: settings.journal_folder,
+            daily_format: settings.daily_format,
+            journal_agents: settings.journal_agents,
+        })
     };
     quetzal_mcp::run_stdio(cwd, load).map_err(|e| e.to_string())
 }

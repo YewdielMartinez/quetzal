@@ -12,11 +12,22 @@ use quetzal_vault::{BoardOutcome, BoardRewrite, LinkTarget, NoteId, NoteKind};
 
 use super::{Dialog, PaletteKind, QuetzalApp};
 use crate::canvas::link::{self, NewCard};
-use crate::canvas::CanvasEvent;
+use crate::canvas::{store, CanvasEvent};
 use crate::eco;
 use crate::service;
+use crate::tree::FileRef;
 
 const BAD_LINK: &str = "Ese enlace no se puede abrir";
+const IN_CONFLICT: &str = "La pizarra cambió en disco: elige primero qué versión conservar";
+
+/// By its name; what it holds is checked when it is read.
+fn is_picture(path: &Path) -> bool {
+    path.extension().is_some_and(|x| {
+        ["png", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|known| x.eq_ignore_ascii_case(known))
+    })
+}
 
 impl QuetzalApp {
     pub(super) fn on_board_event(&mut self, event: &CanvasEvent, cx: &mut Context<Self>) {
@@ -38,6 +49,14 @@ impl QuetzalApp {
                 self.with_window(cx, move |app, window, cx| app.ask_link(id, window, cx));
             }
             CanvasEvent::Notice(_) | CanvasEvent::Pen(_) | CanvasEvent::Prefs(_) => {}
+            CanvasEvent::Dropped(file, at) => {
+                let (file, at) = (file.clone(), *at);
+                self.with_window(cx, move |app, window, cx| {
+                    app.drop_on_board(file, at, window, cx);
+                });
+            }
+            CanvasEvent::Unconvert(done) => self.unconvert(done.clone(), cx),
+            CanvasEvent::Reconvert(done) => self.reconvert(done.clone(), cx),
             CanvasEvent::Export => self.ask_export(cx),
             CanvasEvent::CopyImage => {
                 self.with_window(cx, |app, window, cx| app.copy_board_image(window, cx));
@@ -177,6 +196,50 @@ impl QuetzalApp {
         match eco::action_of_uri(url) {
             Ok(action) => self.perform(action, None, window, cx),
             Err(e) => self.toast(Toast::error(e), cx),
+        }
+    }
+
+    /// A file of the tree dropped on the board at `at`: a live card, or a picture.
+    fn drop_on_board(
+        &mut self,
+        file: FileRef,
+        at: Point,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = self.canvas.view.read(cx);
+        if view.in_conflict() {
+            return self.notify_user(IN_CONFLICT, cx);
+        }
+        let open = view.path().map(Path::to_path_buf);
+        let root = self.board_root(cx);
+        let read_only = self.service.as_ref().is_some_and(|s| {
+            let vault = s.read();
+            root.and_then(|r| vault.roots().get(r))
+                .is_some_and(|r| r.read_only)
+        });
+        if read_only {
+            return self.notify_user("Esa carpeta es de solo lectura", cx);
+        }
+        self.canvas.card_at = at;
+        match file {
+            FileRef::Note { id, .. } => self.insert_note_card(&id, window, cx),
+            FileRef::Attachment(path) if store::is_board(&path) => {
+                if open.is_some_and(|open| crate::settings::same_folder(&open, &path)) {
+                    self.toast(Toast::info("Esta pizarra ya está abierta"), cx);
+                } else {
+                    self.insert_board_card(&path, window, cx);
+                }
+            }
+            FileRef::Attachment(path) if is_picture(&path) => {
+                self.canvas.view.update(cx, |view, cx| {
+                    view.drop_files(vec![path], at, window, cx);
+                });
+            }
+            FileRef::Attachment(_) => {
+                let message = "Solo se pueden soltar notas, pizarras e imágenes";
+                self.toast(Toast::info(message), cx);
+            }
         }
     }
 

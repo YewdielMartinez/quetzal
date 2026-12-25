@@ -73,6 +73,8 @@ pub fn describe(vault: &Vault, id: &NoteId) -> Option<NoteContext> {
 
 impl QuetzalApp {
     pub(super) fn refresh_context(&mut self, cx: &mut Context<Self>) {
+        // Called whenever a note or the vault changes: the day panel is out of date too.
+        self.journal.stale();
         let (Some(service), Some(tab)) = (&self.service, self.tabs.active()) else {
             self.context = None;
             self.context_task = None;

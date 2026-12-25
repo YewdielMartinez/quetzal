@@ -190,7 +190,8 @@ fn the_style_is_remembered_in_the_settings(cx: &mut TestAppContext) {
         panic!("arrow");
     };
     assert!(line.elbowed);
-    assert_eq!(line.points.len(), 4, "right angles");
+    // Routed when it is released: with nothing in the way, one bend.
+    assert_eq!(line.points.len(), 3, "right angles");
     assert_eq!(line.start_head, eco_canvas::Head::Bar);
     // And straightened again from the panel.
     rig.click_on("prop-arrow-straight", 1);

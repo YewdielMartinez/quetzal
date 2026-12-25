@@ -28,6 +28,7 @@
 //! * Projects by id: [`Vault::project_index`].
 //! * Updates: a [`VaultWatcher`] thread blocks on [`VaultWatcher::next_batch`] and hands each
 //!   [`Batch`] to the owner of the vault, which calls [`Vault::apply`]. Nothing polls.
+//! * The diary: [`Vault::day`], [`Vault::finished_tasks`] and [`Vault::days_with_note`].
 //! * [`hosts`] finds the folders of Selachi and Dronte.
 //!
 //! Front matter, `[[links]]`, fuzzy search and tasks come from `eco_notes`. All calls are
@@ -41,6 +42,7 @@ mod board_rename;
 mod board_rewrite;
 mod boards;
 mod card;
+mod day;
 mod error;
 mod graph;
 pub mod hosts;
@@ -62,6 +64,7 @@ pub use board_rename::{BoardRenamed, LinksToBoard};
 pub use board_rewrite::{BoardOutcome, BoardRewrite};
 pub use boards::{BoardId, BoardRecord};
 pub use card::{Card, CardInfo, CardKind};
+pub use day::{DayView, DoneTask};
 pub use eco_project::ProjectId;
 pub use eco_tasks::{PlanStatus, Problem, Task, TaskId};
 pub use error::VaultError;

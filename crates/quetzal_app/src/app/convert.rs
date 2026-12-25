@@ -10,6 +10,7 @@
 //! has (its link was undone) is offered unchecked.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eco_canvas::{Command, ElementId};
 use eco_link::LinkUri;
@@ -19,8 +20,10 @@ use mk_ui::toast::Toast;
 use mk_ui::TextField;
 
 mod read;
+mod undo;
 
 use self::read::{dests, known, Read};
+pub use self::undo::Conversion;
 use super::QuetzalApp;
 use crate::canvas::convert::{self, Piece};
 use crate::plans::split::MAX_TASKS;
@@ -383,12 +386,17 @@ impl QuetzalApp {
             if let Some(project) = &dest.project {
                 quetzal_mcp::ensure_project_id(project, &dest.name);
             }
-            store.create(new, &Actor::User, &now())
+            let written = store.create(new, &Actor::User, &now())?;
+            // Read here, before anything else writes to the folder.
+            let made = Conversion::of(vault_dir, dest.project, &written);
+            Ok::<_, TaskError>((written, made))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = done.await;
             let _ = this.update_in(cx, |app, window, cx| match result {
-                Ok(Ok(written)) => app.converted(&board, owners, &written, window, cx),
+                Ok(Ok((written, made))) => {
+                    app.converted(&board, owners, &written, made, window, cx);
+                }
                 Ok(Err(e)) => {
                     let message = format!("{e}. No se creó ninguna tarea.");
                     app.convert_failed(message, cx);
@@ -405,6 +413,7 @@ impl QuetzalApp {
         board: &Path,
         owners: Vec<(ElementId, Option<String>, bool)>,
         written: &[Task],
+        made: Conversion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -453,7 +462,7 @@ impl QuetzalApp {
             || self
                 .canvas
                 .view
-                .update(cx, |view, cx| view.link_tasks(commands, cx));
+                .update(cx, |view, cx| view.link_tasks(commands, Arc::new(made), cx));
         if !applied {
             self.notify_user(
                 format!("{count}, pero la pizarra no se puede cambiar: no quedaron ligadas."),
@@ -476,9 +485,7 @@ impl QuetzalApp {
             );
         } else if linked {
             self.toast(
-                Toast::success(format!(
-                    "{count}. Deshacer quita los enlaces, no las tareas."
-                )),
+                Toast::success(format!("{count}. Deshacer también las quita.")),
                 cx,
             );
         } else {

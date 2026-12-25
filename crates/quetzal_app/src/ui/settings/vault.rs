@@ -7,6 +7,39 @@ use super::kit::{abbreviate, pref, Kit};
 use crate::app::{Effect, QuetzalApp};
 
 impl QuetzalApp {
+    fn journal_rows(&mut self, kit: Kit, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = kit.theme;
+        let mut rows = Vec::new();
+        if let Some(view) = &self.settings_view {
+            rows.push(
+                kit.row_checked(
+                    "Carpeta del diario",
+                    "Dentro de la bóveda. Una nota por día.",
+                    view.journal_invalid
+                        .then_some("Escribe una ruta relativa, sin «..»."),
+                    div().w(px(240.0)).child(view.journal.clone()),
+                ),
+            );
+        }
+        let open = Toggle::new("settings-open-today", &theme)
+            .on(self.settings.open_today)
+            .on_change(pref(cx, Effect::Save, |s, on| s.open_today = on));
+        let agents = Toggle::new("settings-journal-agents", &theme)
+            .on(self.settings.journal_agents)
+            .on_change(pref(cx, Effect::Save, |s, on| s.journal_agents = on));
+        rows.push(kit.row(
+            "Abrir en Hoy al iniciar",
+            "Además de las pestañas guardadas.",
+            open,
+        ));
+        rows.push(kit.row(
+            "Los agentes pueden escribir en el diario",
+            "En un archivo aparte, sin tocar tu nota.",
+            agents,
+        ));
+        rows
+    }
+
     pub(super) fn vault_section(&mut self, kit: Kit, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = kit.theme;
         let home = dirs::home_dir();
@@ -158,6 +191,7 @@ impl QuetzalApp {
             ),
             kit.group("Documentación de proyectos", documentation),
             kit.group("Notas nuevas", notes),
+            kit.group("Diario", self.journal_rows(kit, cx)),
         ]
     }
 }

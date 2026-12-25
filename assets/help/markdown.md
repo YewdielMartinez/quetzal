@@ -119,3 +119,15 @@ La segunda línea separa los títulos del contenido.
 ```
 
 Deja una línea vacía antes.
+
+## Captura rápida
+
+`Ctrl+Shift+J` anota una línea en la nota de hoy desde cualquier vista. Con la casilla "Tarea" crea una tarea personal. `Esc` cierra sin guardar.
+
+## Pasar lo pendiente
+
+En el panel de hoy, "Pasar lo pendiente a hoy" copia las casillas sin marcar del último día con nota.
+
+## Resumen de versión
+
+En la paleta o en el panel del día. Crea una nota en `Versiones/` con lo que anotaron los agentes y las tareas terminadas de un proyecto.

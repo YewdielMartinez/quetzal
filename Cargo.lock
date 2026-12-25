@@ -1473,6 +1473,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eco_journal"
+version = "0.1.0"
+dependencies = [
+ "eco_notes",
+ "eco_tasks",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "eco_link"
 version = "0.1.0"
 dependencies = [
@@ -4270,6 +4279,7 @@ dependencies = [
  "dirs 5.0.1",
  "eco_canvas",
  "eco_export",
+ "eco_journal",
  "eco_link",
  "eco_notes",
  "eco_project",
@@ -4304,6 +4314,7 @@ name = "quetzal_mcp"
 version = "0.0.3"
 dependencies = [
  "eco_canvas",
+ "eco_journal",
  "eco_link",
  "eco_notes",
  "eco_project",
@@ -4318,6 +4329,7 @@ name = "quetzal_vault"
 version = "0.0.3"
 dependencies = [
  "eco_canvas",
+ "eco_journal",
  "eco_link",
  "eco_notes",
  "eco_project",

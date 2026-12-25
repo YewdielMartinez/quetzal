@@ -66,7 +66,9 @@ use look::CanvasPrefs;
 use store::Disk;
 use tool::Tool;
 
+use crate::app::Conversion;
 use crate::settings::CanvasStroke;
+use crate::tree::FileRef;
 
 /// The view size assumed until it is first painted.
 const FIRST_SIZE: [f32; 2] = [900.0, 620.0];
@@ -91,6 +93,12 @@ pub enum CanvasEvent {
     Export,
     /// "Copiar como imagen".
     CopyImage,
+    /// A file of the tree was dropped here.
+    Dropped(FileRef, eco_canvas::Point),
+    /// The step that linked these tasks was undone.
+    Unconvert(Arc<Conversion>),
+    /// And done again.
+    Reconvert(Arc<Conversion>),
 }
 
 struct Board {
@@ -98,6 +106,17 @@ struct Board {
     disk: Arc<Disk>,
     /// The revision the file holds.
     saved: u64,
+    /// The undo steps that linked new tasks, and what each created. Gone with the history: when
+    /// the board is closed or read from disk again.
+    conversions: Vec<(u64, Arc<Conversion>)>,
+}
+
+impl Board {
+    fn conversion(&self, step: Option<u64>) -> Option<Arc<Conversion>> {
+        let step = step?;
+        let found = self.conversions.iter().find(|c| c.0 == step)?;
+        Some(found.1.clone())
+    }
 }
 
 pub struct CanvasView {
@@ -369,11 +388,28 @@ impl CanvasView {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        self.edit(cx, |editor| editor.undo());
+        let step = self.edit(cx, |editor| {
+            // A step still open is the one undone.
+            editor.commit();
+            let step = editor.undo_step();
+            editor.undo().and(step)
+        });
+        let board = self.board.as_ref();
+        if let Some(done) = board.and_then(|b| b.conversion(step.flatten())) {
+            cx.emit(CanvasEvent::Unconvert(done));
+        }
     }
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
-        self.edit(cx, |editor| editor.redo());
+        let step = self.edit(cx, |editor| {
+            editor.commit();
+            let step = editor.redo_step();
+            editor.redo().and(step)
+        });
+        let board = self.board.as_ref();
+        if let Some(done) = board.and_then(|b| b.conversion(step.flatten())) {
+            cx.emit(CanvasEvent::Reconvert(done));
+        }
     }
 
     /// The app has a dialog or a palette open.
@@ -579,7 +615,11 @@ mod card_tests;
 #[cfg(test)]
 mod convert_window_tests;
 #[cfg(test)]
+mod drop_window_tests;
+#[cfg(test)]
 mod image_tests;
+#[cfg(test)]
+mod route_window_tests;
 #[cfg(test)]
 mod tool_tests;
 #[cfg(test)]

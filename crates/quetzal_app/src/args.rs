@@ -73,6 +73,21 @@ pub fn parse(raw: impl IntoIterator<Item = OsString>) -> Result<Args, ArgError> 
                 args.demo.canvas_demo = Some(state.to_string_lossy().into_owned());
             }
             Some("--open-help") => args.demo.help = true,
+            Some("--open-day") => {
+                let day = value("--open-day")?;
+                args.demo.day = Some(day.to_string_lossy().into_owned());
+            }
+            Some("--open-calendar") => args.demo.calendar = true,
+            Some("--open-carry") => args.demo.carry = true,
+            Some("--open-capture") => {
+                let text = value("--open-capture")?;
+                args.demo.capture = Some(text.to_string_lossy().into_owned());
+            }
+            Some("--open-release") => {
+                let version = value("--open-release")?;
+                args.demo.release = Some(version.to_string_lossy().into_owned());
+            }
+            Some("--demo-make") => args.demo.make = true,
             Some("--open-plans") => args.demo.plans = true,
             Some("--focus-mode") => args.demo.focus = true,
             Some("--open-documents") => args.demo.documents = true,

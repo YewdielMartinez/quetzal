@@ -4,11 +4,12 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use eco_canvas::{Command, Scene};
+use eco_canvas::{CanvasError, Command, Scene};
 use gpui::{AppContext as _, Context};
 
 use super::store::{self, Disk, WriteError};
 use super::{CanvasEvent, CanvasView};
+use crate::app::Conversion;
 
 /// The scene as it is written: without the pictures nothing names.
 fn for_disk(scene: &Scene) -> Cow<'_, Scene> {
@@ -69,9 +70,23 @@ impl CanvasView {
 
     /// Ties elements to the tasks just created for them, as one undo step, and writes without
     /// waiting. `false` when the board cannot be changed; if it cannot be written it says so.
-    pub fn link_tasks(&mut self, commands: Vec<Command>, cx: &mut Context<Self>) -> bool {
-        if self.apply(Command::Batch(commands), cx).is_err() {
+    /// Undoing that step also takes back `created`.
+    pub fn link_tasks(
+        &mut self,
+        commands: Vec<Command>,
+        created: Arc<Conversion>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let applied = self.edit(cx, |editor| {
+            let before = editor.undo_step();
+            editor.apply(Command::Batch(commands))?;
+            Ok::<_, CanvasError>(editor.undo_step().filter(|&s| Some(s) != before))
+        });
+        let Some(Ok(step)) = applied else {
             return false;
+        };
+        if let (Some(board), Some(step)) = (&mut self.board, step) {
+            board.conversions.push((step, created));
         }
         self.linking = self.board.as_ref().map(|b| b.editor.revision());
         self.save_now(cx);

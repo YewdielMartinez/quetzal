@@ -42,6 +42,15 @@ pub(crate) fn until(
 }
 
 pub(crate) fn open<'a>(cx: &'a mut TestAppContext, files: &[(&str, String)]) -> Rig<'a> {
+    open_with(cx, files, |_| Settings::default())
+}
+
+/// [`open`] with settings that may name files of the vault.
+pub(crate) fn open_with<'a>(
+    cx: &'a mut TestAppContext,
+    files: &[(&str, String)],
+    settings: impl FnOnce(&Path) -> Settings,
+) -> Rig<'a> {
     let dir = tempfile::tempdir().unwrap();
     let vault = dir.path().join("vault");
     std::fs::create_dir_all(&vault).unwrap();
@@ -58,7 +67,7 @@ pub(crate) fn open<'a>(cx: &'a mut TestAppContext, files: &[(&str, String)]) -> 
         auto_mount: false,
         custom_vault: false,
         custom_data_dir: false,
-        settings: Settings::default(),
+        settings: settings(&vault),
         warning: None,
         open_settings: None,
         open_graph: None,

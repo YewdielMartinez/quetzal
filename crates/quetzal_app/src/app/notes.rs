@@ -69,6 +69,10 @@ impl QuetzalApp {
     }
 
     fn activated(&mut self, cx: &mut Context<Self>) {
+        if self.tabs.active().is_some() {
+            self.journal.blank = None;
+        }
+        self.journal.calendar = None;
         self.selection.clear();
         self.planning.sheet = false;
         self.close_completion(cx);
@@ -250,6 +254,7 @@ impl QuetzalApp {
         }
         self.restored = true;
         self.activated(cx);
+        self.open_today_at_start(cx);
     }
 
     pub fn activate_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -459,16 +464,65 @@ impl QuetzalApp {
             };
             tab.missing = false;
             tab.title = note.title().to_string();
-            let text = tab.editor.read(cx).text().to_string();
-            if let External::Reload(disk) = tab.doc.external(note.body(), &text) {
-                tab.editor.update(cx, |field, cx| field.set_text(&disk, cx));
-                tab.save_task = None;
-            }
+            compare(tab, note.body(), cx);
         }
         drop(vault);
         // A reload replaces the text without an edit, which drops the styles.
         self.highlight_all(cx);
         self.refresh_preview(cx);
+    }
+
+    /// Reads `paths` again before writing over them: a change the watcher has not told yet
+    /// becomes a reload or a conflict instead of being overwritten.
+    pub(super) fn refresh_from_disk(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(service) = self.service.clone() else {
+            return;
+        };
+        let changes = service.submit({
+            let paths = paths.clone();
+            move |vault| vault.apply_changes(&paths)
+        });
+        if let Ok(changes) = futures::executor::block_on(changes) {
+            if !changes.is_empty() {
+                self.on_changes(&changes, cx);
+            }
+        }
+        let ids: Vec<NoteId> = self
+            .tabs
+            .items()
+            .iter()
+            .filter(|t| paths.contains(&t.path))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in ids {
+            self.adopt_disk(&id, cx);
+        }
+    }
+
+    /// Compares the tab of `id` with the index, even while a write of it is unconfirmed: only
+    /// for a caller that has just waited for every write.
+    pub(super) fn adopt_disk(&mut self, id: &NoteId, cx: &mut Context<Self>) {
+        let Some(service) = self.service.clone() else {
+            return;
+        };
+        let vault = service.read();
+        if let (Some(note), Some(tab)) = (
+            vault.get(id),
+            self.tabs.items_mut().iter_mut().find(|t| &t.id == id),
+        ) {
+            compare(tab, note.body(), cx);
+        }
+        drop(vault);
+        self.highlight_all(cx);
+        self.refresh_preview(cx);
+    }
+
+    /// Writes what the tab of `id` has unsaved and waits for it.
+    pub(super) fn flush_tab(&mut self, id: &NoteId, cx: &mut Context<Self>) -> Result<(), String> {
+        match self.tabs.items().iter().position(|t| &t.id == id) {
+            Some(index) => self.save_tab_now(index, cx),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn apply_to_tabs(&mut self, changes: &ChangeSet, cx: &mut Context<Self>) {
@@ -554,6 +608,15 @@ impl QuetzalApp {
             return;
         };
         tab.blocks = Arc::new(markdown::parse(tab.editor.read(cx).text()));
+    }
+}
+
+/// The file has `body` now: a tab without changes shows it, one with changes is in conflict.
+fn compare(tab: &mut Tab, body: &str, cx: &mut Context<QuetzalApp>) {
+    let text = tab.editor.read(cx).text().to_string();
+    if let External::Reload(disk) = tab.doc.external(body, &text) {
+        tab.editor.update(cx, |field, cx| field.set_text(&disk, cx));
+        tab.save_task = None;
     }
 }
 

@@ -56,6 +56,10 @@ pub enum Dialog {
     ImportReport(Vec<String>),
     /// "Exportar" the open board.
     Export(Box<super::Export>),
+    /// "Pasar lo pendiente a hoy".
+    Carry(Box<super::CarryOver>),
+    /// "Resumen de versión".
+    Release(Box<super::Release>),
     /// Repository documents still use the old name of a renamed note. Their files are only
     /// written if the user asks.
     Documents {
@@ -240,6 +244,14 @@ impl QuetzalApp {
             }
             Dialog::DeleteCanvas { path } => self.delete_canvas(path, cx),
             Dialog::Export(state) => self.export_board(*state, cx),
+            // Both keep the window as they leave it.
+            Dialog::Carry(state) => {
+                self.carry_over(*state, window, cx);
+                if self.dialog.is_some() {
+                    return;
+                }
+            }
+            Dialog::Release(state) => return self.make_release(state, window, cx),
             Dialog::CanvasLink {
                 id,
                 field,

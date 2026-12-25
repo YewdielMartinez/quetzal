@@ -12,6 +12,12 @@ use crate::{identity, paths};
 pub struct Config {
     pub vault: PathBuf,
     pub roots: Vec<Root>,
+    /// Folder of the diary inside the vault, as the settings keep it.
+    pub journal_folder: String,
+    /// Name of a day's note with `YYYY`, `YY`, `MM` and `DD`.
+    pub daily_format: String,
+    /// Whether agents may write in the diary.
+    pub journal_agents: bool,
 }
 
 type Loader = Box<dyn FnMut() -> Result<Config, String>>;

@@ -82,6 +82,10 @@ impl QuetzalApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if std::mem::take(&mut self.typing.focus_dialog) {
+            if let Some(Dialog::Release(state)) = &self.dialog {
+                let handle = state.version.focus_handle(cx);
+                window.defer(cx, move |window, _| window.focus(&handle));
+            }
             if let Some(
                 Dialog::NewNote { field, .. }
                 | Dialog::Rename { field, .. }
@@ -193,6 +197,16 @@ impl QuetzalApp {
                 ("Importación", body, "Entendido")
             }
             Dialog::Export(state) => ("Exportar pizarra", self.export_body(state, cx), "Exportar"),
+            Dialog::Carry(state) => (
+                "Pasar lo pendiente a hoy",
+                self.carry_body(state, cx),
+                "Pasar a hoy",
+            ),
+            Dialog::Release(state) => (
+                "Resumen de versión",
+                self.release_body(state, cx),
+                if state.busy { "Creando…" } else { "Crear" },
+            ),
             Dialog::Documents { names, .. } => {
                 let more = names.len().saturating_sub(6);
                 let body = div()

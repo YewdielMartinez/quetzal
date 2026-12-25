@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 quetzal_graph.workspace = true
 eco_canvas.workspace = true
+eco_journal.workspace = true
 eco_link.workspace = true
 eco_notes.workspace = true
 eco_project.workspace = true

@@ -1,5 +1,7 @@
 //! Colours of the file, adapted to the theme only when they are shown.
 
+// The transform and the lift are the export's too, so a dark export looks like the screen.
+use eco_export::{darkened, HATCH_LIGHTNESS};
 use gpui::{Hsla, Rgba};
 use mk_theme::{Mode, Theme};
 
@@ -43,20 +45,6 @@ pub fn parse(text: &str) -> Option<[f32; 4]> {
     }
     Some(out)
 }
-
-/// Excalidraw's dark mode, `invert(93%) hue-rotate(180deg)`, as a colour transform.
-fn darkened([r, g, b, a]: [f32; 4]) -> [f32; 4] {
-    let [r, g, b] = [r, g, b].map(|c| 0.93 - 0.86 * c);
-    let mix = |x: f32, y: f32, z: f32| (x * r + y * g + z * b).clamp(0.0, 1.0);
-    [
-        mix(-0.574, 1.43, 0.144),
-        mix(0.426, 0.43, 0.144),
-        mix(0.426, 1.43, -0.856),
-        a,
-    ]
-}
-
-const HATCH_LIGHTNESS: f32 = 0.38;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -129,6 +117,75 @@ mod tests {
         );
         for bad in ["transparent", "#ff", "#gggggg", "#ñññ", ""] {
             assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+
+    /// The export has no `gpui`, so what it cannot share of this file is compared here.
+    #[test]
+    fn a_dark_export_paints_what_the_dark_screen_paints() {
+        use eco_canvas::{Element, Kind, Rect, Scene};
+        use eco_export::Options;
+
+        let fonts = crate::canvas::rotated::font_set().unwrap();
+        let theme = Theme::for_mode(Mode::Dark);
+        let close = |shown: Option<Hsla>, written: &str| {
+            let shown = Rgba::from(shown.unwrap());
+            let written = parse(written).unwrap();
+            let pairs = [shown.r, shown.g, shown.b].into_iter().zip(written);
+            for (a, b) in pairs {
+                assert!((a - b).abs() * 255.0 <= 1.0, "{shown:?} {written:?}");
+            }
+        };
+        for color in [
+            "#000000",
+            "#ffffff",
+            "#1e1e1e",
+            "#e03131",
+            "#2f9e44",
+            "#1971c2",
+            "#f08c00",
+            "#ffc9c9",
+            "#b2f2bb",
+            "#a5d8ff",
+            "#ffec99",
+            "#868e96",
+            "#123",
+            "no es un color",
+        ] {
+            let palette = Palette::new(&theme, Some(color));
+            let rect = Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 80.0,
+                h: 40.0,
+            };
+            let mut shape = Element::new("a".into(), Kind::Rectangle, rect);
+            shape.style.stroke_color = color.into();
+            shape.style.background_color = color.into();
+            shape.style.fill_style = eco_canvas::FillStyle::Hachure;
+            let lost = Element::new("u".into(), Kind::Unknown, rect);
+            let json = serde_json::json!({
+                "type": "excalidraw",
+                "elements": [shape.to_value(), lost.to_value()],
+                "appState": { "viewBackgroundColor": color },
+            });
+            let scene = Scene::parse(&json.to_string()).unwrap();
+            let options = Options {
+                dark: true,
+                ..Options::default()
+            };
+            let svg = eco_export::to_svg(&scene, &fonts, &options).unwrap();
+            let after = |mark: &str, n: usize| {
+                let rest = svg.split(mark).nth(n).unwrap();
+                &rest[..7]
+            };
+            // The canvas, the hatch, the outline and the box of what cannot be shown.
+            let paper = svg.split("<rect").nth(1).unwrap();
+            let paper = paper.split("fill=\"").nth(1).unwrap();
+            close(Some(palette.canvas), &paper[..7]);
+            close(palette.hatch(color, 100.0), after("stroke=\"", 1));
+            close(palette.resolve(color, 100.0), after("stroke=\"", 2));
+            close(Some(palette.muted), after("stroke=\"", 3));
         }
     }
 

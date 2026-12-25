@@ -57,6 +57,13 @@ fn parsed(text: &str) -> Settings {
 }
 
 #[test]
+fn exports_are_light_until_dark_is_chosen() {
+    assert!(!parsed("{}").export_dark);
+    assert!(!parsed(r#"{"export_dark":"oscuro"}"#).export_dark);
+    assert!(parsed(r#"{"export_dark":true}"#).export_dark);
+}
+
+#[test]
 fn icon_style_is_written_as_pixel_or_stroke() {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = Settings::default();
@@ -162,4 +169,22 @@ fn frame_and_tree_prefs_default_persist_and_tolerate_bad_values() {
     let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
     assert!(text.contains(r#""frame": "flat""#), "{text}");
     assert_eq!(load(dir.path()), (settings, None));
+}
+
+#[test]
+fn the_diary_has_its_defaults_and_cleans_its_folder() {
+    let old = parsed(r#"{"theme":"oled"}"#);
+    assert_eq!(old.journal_folder, "Diario");
+    assert!(old.journal_agents && !old.open_today);
+    let set =
+        parsed(r#"{"journal_folder":"Notas\\Dias/","journal_agents":false,"open_today":true}"#);
+    assert_eq!(set.journal_folder, "Notas/Dias");
+    assert!(!set.journal_agents && set.open_today);
+    for bad in [r#""../x""#, r#""C:\\x""#, r#""""#, "3"] {
+        let settings = parsed(&format!(r#"{{"journal_folder":{bad},"theme":"light"}}"#));
+        assert_eq!(settings.journal_folder, "Diario", "{bad}");
+        assert_eq!(settings.theme, "light");
+    }
+    let odd = parsed(r#"{"journal_agents":"no","open_today":1}"#);
+    assert!(odd.journal_agents && !odd.open_today);
 }

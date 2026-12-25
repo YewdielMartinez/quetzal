@@ -192,6 +192,62 @@ fn the_export_dialog_names_and_writes_the_picture(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_colours_of_the_export_are_remembered_and_copied(cx: &mut TestAppContext) {
+    let mut rig = open(cx, &[]);
+    std::fs::create_dir_all(rig.dir.path().join("data")).unwrap();
+    rig.empty_board();
+    rig.add("uno");
+    rig.app.update(rig.cx, |app, cx| app.ask_export(cx));
+    rig.cx.run_until_parked();
+    let chosen = |rig: &mut Rig| {
+        rig.app.read_with(rig.cx, |app, _| match &app.dialog {
+            Some(Dialog::Export(e)) => e.choice().dark,
+            _ => panic!("no export dialog"),
+        })
+    };
+    let preview = |rig: &mut Rig| {
+        rig.app.read_with(rig.cx, |app, _| match &app.dialog {
+            Some(Dialog::Export(e)) => {
+                e.preview.as_ref().unwrap().as_bytes(0).unwrap()[..4].to_vec()
+            }
+            _ => panic!("no export dialog"),
+        })
+    };
+    assert!(!chosen(&mut rig));
+    assert_eq!(preview(&mut rig), [255; 4]);
+    rig.set_export(SetExport::Dark(true));
+    assert!(chosen(&mut rig));
+    assert_eq!(preview(&mut rig), [18, 18, 18, 255]);
+    rig.pause();
+    let data = rig.dir.path().join("data");
+    assert!(crate::settings::load(&data).0.export_dark);
+
+    rig.app.update(rig.cx, |app, cx| {
+        app.dialog = None;
+        app.ask_export(cx);
+    });
+    rig.cx.run_until_parked();
+    assert!(chosen(&mut rig));
+
+    for (dark, shade) in [(true, 18), (false, 255)] {
+        rig.set_export(SetExport::Dark(dark));
+        rig.app.update_in(rig.cx, |app, window, cx| {
+            app.dialog = None;
+            app.copy_board_image(window, cx);
+        });
+        rig.cx.run_until_parked();
+        let item = rig.cx.read_from_clipboard().unwrap();
+        let Some(gpui::ClipboardEntry::Image(copied)) = item.entries().first() else {
+            panic!("no picture");
+        };
+        let pixels = image::load_from_memory(&copied.bytes).unwrap().into_rgba8();
+        assert_eq!(pixels.get_pixel(0, 0).0, [shade, shade, shade, 255]);
+        rig.app.update(rig.cx, |app, cx| app.ask_export(cx));
+        rig.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
 fn importing_makes_new_boards_and_reports(cx: &mut TestAppContext) {
     let mut rig = open(cx, &[]);
     let taken = rig.empty_board();

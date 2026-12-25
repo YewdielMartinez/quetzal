@@ -1,5 +1,5 @@
-//! A board, or what is selected of it, as PNG or SVG (`eco_export`, light colours). Pure but for
-//! the atomic write; all of it runs off the UI thread.
+//! A board, or what is selected of it, as PNG or SVG (`eco_export`, light or dark colours). Pure
+//! but for the atomic write; rendering and writing run off the UI thread.
 
 use std::fs;
 use std::io::Write as _;
@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use eco_canvas::{ElementId, Scene};
 use eco_export::{ExportError, ExportSize, FontSet, Options};
+use gpui::Hsla;
+use mk_theme::{Mode, Theme};
 
+use super::colors::Palette;
 use super::rotated;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,8 @@ pub struct Choice {
     pub background: bool,
     /// The board goes inside the picture, to be edited again.
     pub embed: bool,
+    /// The colours of the dark screen.
+    pub dark: bool,
 }
 
 impl Choice {
@@ -46,6 +51,7 @@ impl Choice {
             ids: self.ids.clone(),
             background: self.background,
             scale,
+            dark: self.dark,
             ..Options::default()
         }
     }
@@ -108,13 +114,38 @@ pub fn render(scene: &Scene, choice: &Choice) -> Result<Vec<u8>, String> {
     done.map_err(|e| e.to_string())
 }
 
+/// What a preview lies on, seen where the export has no background.
+pub fn preview_background(scene: &Scene, dark: bool) -> Hsla {
+    if !dark {
+        return gpui::white();
+    }
+    let paper = scene
+        .app_state()
+        .and_then(|s| s.get("viewBackgroundColor"))
+        .and_then(|c| c.as_str());
+    Palette::new(&Theme::for_mode(Mode::Dark), paper).canvas
+}
+
+pub fn copied_notice(dark: bool) -> &'static str {
+    if dark {
+        "Copiada como imagen (colores oscuros)"
+    } else {
+        "Copiada como imagen (colores claros)"
+    }
+}
+
 /// The picture for the clipboard: twice as large if it fits, with the background.
-pub fn for_clipboard(scene: &Scene, ids: Option<Vec<ElementId>>) -> Result<Vec<u8>, String> {
+pub fn for_clipboard(
+    scene: &Scene,
+    ids: Option<Vec<ElementId>>,
+    dark: bool,
+) -> Result<Vec<u8>, String> {
     let mut choice = Choice {
         format: Format::Png(2),
         ids,
         background: true,
         embed: false,
+        dark,
     };
     render(scene, &choice).or_else(|_| {
         choice.format = Format::Png(1);
@@ -172,6 +203,7 @@ mod tests {
             ids: None,
             background: true,
             embed: true,
+            dark: false,
         }
     }
 
@@ -208,7 +240,39 @@ mod tests {
             assert!(eco_canvas::embedded_scene(&bytes).is_err());
         }
         assert!(render(&Scene::new(), &choice(Format::Svg)).is_err());
-        assert!(for_clipboard(&scene, None).unwrap().starts_with(b"\x89PNG"));
+        assert!(for_clipboard(&scene, None, false)
+            .unwrap()
+            .starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn the_copy_says_its_colours() {
+        assert_eq!(copied_notice(false), "Copiada como imagen (colores claros)");
+        assert_eq!(copied_notice(true), "Copiada como imagen (colores oscuros)");
+    }
+
+    #[test]
+    fn dark_colours_reach_the_file_the_copy_and_the_preview() {
+        let scene = board();
+        let dark = Choice {
+            dark: true,
+            ..choice(Format::Svg)
+        };
+        let svg = String::from_utf8(render(&scene, &dark).unwrap()).unwrap();
+        assert!(svg.contains("fill=\"#121212\"") && !svg.contains("fill=\"#ffffff\""));
+        let corner = |png: Vec<u8>| {
+            image::load_from_memory(&png)
+                .unwrap()
+                .into_rgba8()
+                .get_pixel(0, 0)
+                .0
+        };
+        let copy = |dark| corner(for_clipboard(&scene, None, dark).unwrap());
+        assert_eq!(copy(true), [18, 18, 18, 255]);
+        assert_eq!(copy(false), [255; 4]);
+        assert_eq!(preview_background(&scene, false), gpui::white());
+        let behind = preview_background(&scene, true);
+        assert!(behind.l > 0.0 && behind.l < 0.1);
     }
 
     #[test]

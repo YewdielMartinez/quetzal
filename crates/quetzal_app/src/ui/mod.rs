@@ -1,8 +1,10 @@
 //! Layout of the window.
 
 mod canvas;
+mod capture;
 mod center;
 mod convert;
+mod diary_dialogs;
 mod editor;
 mod embed;
 mod export;
@@ -10,6 +12,7 @@ mod format_bar;
 mod frame;
 mod help;
 mod inspector;
+mod journal;
 mod links;
 mod nav;
 mod overlays;
@@ -76,12 +79,10 @@ impl Render for QuetzalApp {
         let c = theme.colors;
         let width = f32::from(window.viewport_size().width);
         // Under a dialog or a palette the board takes no keys.
-        let modal = self.dialog.is_some()
-            || self.palette.is_some()
-            || self.typing.help.is_some()
-            || self.planning.split.is_some()
-            || self.canvas.convert.is_some();
+        let modal = self.modal() || self.capture.is_some();
         self.canvas.view.update(cx, |view, _| view.set_modal(modal));
+        let day_panel = self.inspector_shown(width) || self.journal.blank.is_some();
+        self.sync_journal(day_panel, cx);
         let settings = self.settings_view.is_some();
         let chrome = frame::chrome(&theme, self.settings.frame);
         let sidebar_shown = !settings && self.sidebar_shown(width);
@@ -125,6 +126,8 @@ impl Render for QuetzalApp {
                     app.go_to(app::Nav::Notes, window, cx);
                 } else if let Some(index) = app.tabs.active_index() {
                     app.close_tab(index, window, cx);
+                } else if app.journal.blank.is_some() {
+                    app.leave_blank_day(window, cx);
                 }
             }))
             .on_action(cx.listener(|app, _: &app::NextTab, window, cx| {
@@ -166,7 +169,13 @@ impl Render for QuetzalApp {
             .on_action(cx.listener(|app, _: &app::OpenSettings, window, cx| {
                 app.open_settings(app::Section::default(), window, cx);
             }))
+            .on_action(cx.listener(|app, _: &app::QuickCapture, window, cx| {
+                app.open_capture(window, cx);
+            }))
             .on_action(cx.listener(|app, _: &app::CloseSettings, window, cx| {
+                if app.capture.is_some() {
+                    return app.close_capture(window, cx);
+                }
                 if app.close_help(window, cx)
                     || app.close_split(window, cx)
                     || app.close_convert(window, cx)
@@ -216,5 +225,6 @@ impl Render for QuetzalApp {
             .children(self.render_split(window, cx))
             .children(self.render_convert(window, cx))
             .children(self.render_help(window, cx))
+            .children(self.render_capture(cx))
     }
 }

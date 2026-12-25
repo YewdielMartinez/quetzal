@@ -13,6 +13,7 @@ mod boards;
 mod canvases;
 mod clock;
 mod identity;
+mod journal;
 mod links;
 mod notes;
 mod paths;

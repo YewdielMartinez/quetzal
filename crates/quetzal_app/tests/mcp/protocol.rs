@@ -62,6 +62,8 @@ fn the_tools_are_listed_and_none_deletes_or_approves() {
             "read_canvas",
             "create_canvas",
             "add_to_canvas",
+            "log_day",
+            "read_days",
         ]
     );
 }

@@ -15,6 +15,7 @@ use quetzal_vault::{NoteKind, RootKind};
 
 use super::{caption, frame, SIDEBAR_W};
 use crate::app::QuetzalApp;
+use crate::canvas::insert::DraggedFile;
 use crate::icons::{self, AppIcon};
 use crate::settings::Density;
 use crate::tree::{FileRef, Row, RowKind, Section};
@@ -53,6 +54,47 @@ fn text_width(text: &str, root: bool, theme: &Theme, window: &Window) -> f32 {
     f32::from(line.width)
 }
 
+/// What follows the pointer while a file is dragged.
+struct DragLabel {
+    theme: Theme,
+    icon: AppIcon,
+    name: gpui::SharedString,
+    /// Where in the row it was taken: the label goes by the pointer, not by the row's corner.
+    grab: gpui::Point<gpui::Pixels>,
+}
+
+impl gpui::Render for DragLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let c = self.theme.colors;
+        div()
+            .pl(self.grab.x + px(10.0))
+            .pt(self.grab.y + px(6.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .max_w(px(ROW_W))
+                    .rounded(px(6.0))
+                    .bg(c.surface_3)
+                    .text_color(c.text)
+                    .font_family(self.theme.typography.ui_family)
+                    .text_size(px(self.theme.typography.ui_size_sm))
+                    .child(icons::icon(self.icon, 14.0, c.muted))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(self.name.clone()),
+                    ),
+            )
+    }
+}
+
 /// A menu entry that acts on the app once the menu has closed and returned the focus.
 fn menu_item(
     id: &'static str,
@@ -85,6 +127,7 @@ impl QuetzalApp {
             .items_center()
             .gap(px(2.0))
             .child(caption(&theme, "ARCHIVOS").flex_1())
+            .children(self.journal_shortcuts(cx))
             .child(
                 IconButton::new("tree-new", &theme, Icon::Plus)
                     .size(26.0)
@@ -169,6 +212,8 @@ impl QuetzalApp {
                 })
             );
         let tint = if active { c.accent } else { c.muted };
+        // A file can be dragged to the board, with the icon of its row.
+        let mut drag = None;
         let glyph: AnyElement = match &row.kind {
             RowKind::Root => {
                 let which = match root.kind {
@@ -201,6 +246,7 @@ impl QuetzalApp {
                     _ => AppIcon::Note,
                 };
                 let tint = if memory { c.warning } else { tint };
+                drag = Some(which);
                 icons::icon(which, 14.0, tint).into_any_element()
             }
             RowKind::File(FileRef::Attachment(_)) => {
@@ -209,6 +255,7 @@ impl QuetzalApp {
                 } else {
                     AppIcon::Attachment
                 };
+                drag = Some(icon);
                 icons::icon(icon, 14.0, c.muted).into_any_element()
             }
         };
@@ -223,8 +270,15 @@ impl QuetzalApp {
         let click = row.clone();
         let lock = is_root && read_only;
         let cut = text_width(&row.label, is_root, &theme, window) > label_room(row.depth, lock);
+        let dragged = match (&row.kind, drag) {
+            (RowKind::File(file), Some(icon)) => Some((file.clone(), icon)),
+            _ => None,
+        };
+        let name = gpui::SharedString::from(row.label.clone());
+        let selector = row.label.clone();
         let line = div()
             .id(("tree-row", ix))
+            .debug_selector(move || format!("tree:{selector}"))
             // A width of its own: the menu around the row does not stretch it, and without
             // one a long name is clipped instead of ending in an ellipsis.
             .w(px(ROW_W))
@@ -260,7 +314,18 @@ impl QuetzalApp {
             .when(lock, |d| d.child(icon(Icon::Lock, 11.0, c.muted)))
             .on_click(cx.listener(move |app, _: &ClickEvent, window, cx| {
                 app.click_row(&click, window, cx);
-            }));
+            }))
+            .when_some(dragged, |d, (file, icon)| {
+                d.on_drag(DraggedFile(file), move |_, grab, _, cx| {
+                    let name = name.clone();
+                    cx.new(|_| DragLabel {
+                        theme,
+                        icon,
+                        name,
+                        grab,
+                    })
+                })
+            });
         let items = self.row_menu(&row, cx);
         Some(
             ContextMenu::new(gpui::SharedString::from(format!("ctx-{}", row.key)), &theme)

@@ -13,6 +13,7 @@ use mk_ui::Tooltip;
 use super::actions::Action;
 use super::colors::Palette;
 use super::input::point_of;
+use super::insert::DraggedFile;
 use super::paint::{self, Frame};
 use super::{overlay, CanvasView};
 use crate::app::GroupSelection;
@@ -301,6 +302,10 @@ impl Render for CanvasView {
                 let at = point_of(window.mouse_position());
                 let at = view.to_world(at);
                 view.drop_files(paths.paths().to_vec(), at, window, cx);
+            }))
+            .on_drop(cx.listener(|view, file: &DraggedFile, window, cx| {
+                let at = view.to_world(point_of(window.mouse_position()));
+                view.drop_dragged(file.0.clone(), at, cx);
             }))
             .child(self.surface(cx))
             .children(message.map(|(title, detail)| {

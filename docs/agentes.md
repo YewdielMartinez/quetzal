@@ -76,6 +76,11 @@ En la tabla, `*` marca un argumento obligatorio. `project` acepta el nombre del 
 | `read_canvas` | `canvas`*, `project` | Devuelve la pizarra como texto: figuras con su id, conexiones, textos y vínculos. |
 | `create_canvas` | `name`*, `nodes`*, `edges`, `direction`, `project` | Crea una pizarra nueva con un diagrama. Quetzal calcula las posiciones. Si ya existe una pizarra con ese nombre, falla. |
 | `add_to_canvas` | `canvas`*, `nodes`, `edges`, `direction`, `project` | Añade figuras y conexiones en un espacio libre, también hacia figuras que ya existen. No cambia ni borra nada de lo que hay. |
+| `log_day` | `kind`*, `text`*, `project`, `task` | Anota una línea en el diario de hoy, firmada por el agente. `kind` puede ser `agregado`, `cambiado`, `corregido`, `quitado` o `interno`. `text` es una línea de hasta 500 caracteres. `task` es el id de una tarea de ese proyecto y queda vinculada. |
+| `read_days` | `from`*, `to`*, `project`, `offset`, `limit` | Devuelve lo anotado por agentes y las tareas terminadas entre dos fechas (`AAAA-MM-DD`, ambas incluidas), 92 días como máximo. No devuelve lo que el usuario escribió en su diario. Sin `project`, el proyecto actual o, si no hay, todos. |
+
+Anota con `log_day` lo que una persona querría leer en las notas de una versión; lo demás, como
+`interno` o no lo anotes.
 
 Campos de `nodes` (en `create_canvas` y `add_to_canvas`):
 
@@ -115,6 +120,8 @@ Campos de `edges`:
   campos, terminarlas con un resumen, comentarlas y adjuntarles archivos o enlaces.
 - Crear planes y cambiar su texto o su estado, pero solo a `draft` o `review`.
 - Crear pizarras y añadir figuras y conexiones a pizarras existentes.
+- Agregar líneas al diario de hoy, en `Diario\Agentes\`, salvo que el usuario lo desactive en los
+  ajustes.
 
 ### Qué no puede cambiar
 
@@ -126,8 +133,9 @@ Campos de `edges`:
 - No termina una tarea que tiene otro agente ni una tarea bloqueada.
 - No modifica tableros. La configuración de un tablero solo la escribe el usuario.
 - En pizarras, no cambia, mueve ni borra lo que ya hay.
-- No escribe notas ni documentos. Solo escribe planes, tareas, bitácoras, adjuntos y pizarras nuevas
-  o ampliadas.
+- No escribe notas ni documentos. Solo escribe planes, tareas, bitácoras, adjuntos, pizarras nuevas
+  o ampliadas y líneas del diario de agentes.
+- No edita ni borra lo ya anotado en el diario.
 
 ### Revisión antes de dar por terminada una tarea
 

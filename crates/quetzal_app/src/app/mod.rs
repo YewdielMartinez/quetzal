@@ -10,6 +10,7 @@ mod eco;
 mod embeds;
 mod export;
 mod import;
+mod journal;
 mod linked;
 mod navigation;
 mod notes;
@@ -39,11 +40,15 @@ use mk_ui::TextField;
 pub use assist::Completion;
 pub use canvas::{CanvasUi, CANVAS_SHORTCUTS};
 pub use context::{NoteContext, Reference};
-pub use convert::{Convert, DepState, Status};
+pub use convert::{Conversion, Convert, DepState, Status};
 pub use demo::Demo;
 pub use eco::LinkBoot;
 pub use embeds::{Embed, Embeds};
 pub use export::{Export, Set as SetExport};
+pub use journal::{
+    day_label, system_day, CalendarFrom, Capture, CarryOver, DayData, DayRow, GitError, JournalUi,
+    Release,
+};
 pub use linked::{BoardRef, BoardSide};
 pub use navigation::Nav;
 pub use notes::Tab;
@@ -89,6 +94,7 @@ actions!(
         ToggleBoard,
         NewTask,
         GroupSelection,
+        QuickCapture,
     ]
 );
 
@@ -112,6 +118,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-g", GroupSelection, Some(crate::canvas::view::CONTEXT)),
         KeyBinding::new("ctrl-,", OpenSettings, c),
         KeyBinding::new("ctrl-shift-d", DailyNote, c),
+        KeyBinding::new("ctrl-shift-j", QuickCapture, c),
         KeyBinding::new("ctrl-shift-t", ToggleBoard, c),
         KeyBinding::new("ctrl-shift-n", NewTask, c),
         // Also closes the help sheet.
@@ -123,6 +130,7 @@ pub fn bind_keys(cx: &mut App) {
 pub const SHORTCUTS: &[(&str, &[&str])] = &[
     ("Nueva nota", &["Ctrl", "N"]),
     ("Abrir nota diaria", &["Ctrl", "Shift", "D"]),
+    ("Captura rápida", &["Ctrl", "Shift", "J"]),
     ("Abrir nota o comando", &["Ctrl", "P"]),
     ("Abrir nota o comando (alternativo)", &["Ctrl", "K"]),
     ("Buscar en todas las notas", &["Ctrl", "Shift", "F"]),
@@ -199,11 +207,15 @@ pub struct QuetzalApp {
     pub embeds: Embeds,
     scroll_bench: Option<scroll_bench::ScrollBench>,
 
+    /// The day on screen, its panel and the calendar.
+    pub journal: JournalUi,
     pub context: Option<NoteContext>,
     context_task: Option<Task<()>>,
 
     pub palette: Option<Palette>,
     pub dialog: Option<Dialog>,
+    /// Ctrl+Shift+J.
+    pub capture: Option<Capture>,
     /// The autocomplete of the editor, and the token it must not reopen for.
     pub completion: Option<Completion>,
     dismissed: assist::Dismissed,
@@ -297,6 +309,8 @@ impl QuetzalApp {
         });
         let activation = cx.observe_window_activation(window, |app, window, cx| {
             if window.is_window_active() {
+                // The day may have changed while the window was away: drawing reads it.
+                cx.notify();
                 app.mount_new_projects(cx);
                 app.canvas.view.update(cx, |view, cx| view.check_disk(cx));
                 app.reload_canvases(cx);
@@ -320,6 +334,9 @@ impl QuetzalApp {
         let handle = WindowHandle::new(window.window_handle().window_id());
         let open_settings = boot.open_settings;
         let collapsed = boot.settings.collapsed.iter().cloned().collect();
+        // A link or a development flag says what to show instead.
+        let asked = boot.link.uri.is_some() || open_settings.is_some() || boot.open_graph.is_some();
+        let journal = JournalUi::new(boot.settings.open_today && !asked);
         let mut app = Self {
             theme,
             focus,
@@ -345,10 +362,12 @@ impl QuetzalApp {
             preview_scroll: ScrollHandle::new(),
             embeds: Embeds::default(),
             scroll_bench: None,
+            journal,
             context: None,
             context_task: None,
             palette: None,
             dialog: None,
+            capture: None,
             completion: None,
             dismissed: None,
             open_completion: boot.open_completion,
@@ -407,7 +426,7 @@ impl QuetzalApp {
         self.retheme_tasks(cx);
         if let Some(view) = &self.settings_view {
             view.font.update(cx, |s, cx| s.set_theme(theme, cx));
-            for field in [&view.folder, &view.daily] {
+            for field in [&view.folder, &view.daily, &view.journal] {
                 field.update(cx, |f, cx| f.set_theme(theme, cx));
             }
         }
@@ -425,6 +444,15 @@ impl QuetzalApp {
         self.persist();
     }
 
+    /// A dialog, the palette or a sheet holds the window.
+    pub(crate) fn modal(&self) -> bool {
+        self.dialog.is_some()
+            || self.palette.is_some()
+            || self.typing.help.is_some()
+            || self.planning.split.is_some()
+            || self.canvas.convert.is_some()
+    }
+
     pub fn notify_user(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.notice = Some(message.into());
         cx.notify();
@@ -434,7 +462,7 @@ impl QuetzalApp {
     pub fn persist(&mut self) {
         if self.restored {
             self.settings.open_tabs = self.tabs.items().iter().map(|t| t.path.clone()).collect();
-            self.settings.active_tab = self.tabs.active().map(|t| t.path.clone());
+            self.settings.active_tab = self.tabs.selected().map(|t| t.path.clone());
         }
         let mut collapsed: Vec<String> = self.collapsed.iter().cloned().collect();
         collapsed.sort();

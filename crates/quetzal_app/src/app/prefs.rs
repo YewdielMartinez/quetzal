@@ -89,6 +89,9 @@ pub struct SettingsView {
     pub font: Entity<Select>,
     pub folder: Entity<TextField>,
     pub daily: Entity<TextField>,
+    /// The diary's folder.
+    pub journal: Entity<TextField>,
+    pub journal_invalid: bool,
     pub folder_invalid: bool,
     pub daily_invalid: bool,
     _subscriptions: Vec<Subscription>,
@@ -195,6 +198,8 @@ impl QuetzalApp {
         });
         let folder = self.new_field("Junto a la nota abierta", cx);
         let daily = self.new_field(crate::settings::DAILY_FORMAT, cx);
+        let journal = self.new_field(crate::settings::JOURNAL_FOLDER, cx);
+        journal.update(cx, |f, cx| f.set_text(&self.settings.journal_folder, cx));
         folder.update(cx, |f, cx| f.set_text(&self.settings.new_note_folder, cx));
         daily.update(cx, |f, cx| f.set_text(&self.settings.daily_format, cx));
         let subscriptions = vec![
@@ -234,6 +239,20 @@ impl QuetzalApp {
                     cx.notify();
                 }
             }),
+            cx.subscribe(&journal, |app, field, event, cx| {
+                if matches!(event, TextFieldEvent::Changed) {
+                    // Empty is allowed while typing; a restart goes back to "Diario".
+                    let name = folder_name(field.read(cx).text()).filter(|n| !n.is_empty());
+                    if let Some(view) = &mut app.settings_view {
+                        view.journal_invalid = name.is_none();
+                    }
+                    if let Some(name) = name {
+                        app.settings.journal_folder = name;
+                        app.persist_soon(cx);
+                    }
+                    cx.notify();
+                }
+            }),
         ];
         SettingsView {
             section,
@@ -241,6 +260,8 @@ impl QuetzalApp {
             font,
             folder,
             daily,
+            journal,
+            journal_invalid: false,
             folder_invalid: false,
             daily_invalid: false,
             _subscriptions: subscriptions,
@@ -322,31 +343,5 @@ impl QuetzalApp {
             });
         })
         .detach();
-    }
-
-    /// Opens today's note in the vault, creating it first.
-    pub fn open_daily_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(service) = self.service.clone() else {
-            return;
-        };
-        let Some(name) = daily_name(&self.settings.daily_format, today()) else {
-            return;
-        };
-        let folder = &self.settings.new_note_folder;
-        let rel = if folder.is_empty() {
-            name
-        } else {
-            format!("{folder}/{name}")
-        };
-        let file = format!("{rel}.md");
-        let found = service
-            .read()
-            .notes()
-            .find(|n| n.root == 0 && n.rel_path.eq_ignore_ascii_case(&file))
-            .map(|n| n.id.clone());
-        match found {
-            Some(id) => self.open_note(&id, window, cx),
-            None => self.create_note(0, rel, window, cx),
-        }
     }
 }

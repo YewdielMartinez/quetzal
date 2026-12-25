@@ -44,6 +44,15 @@ pub struct Demo {
     pub import: Option<std::path::PathBuf>,
     /// `--scroll-bench`, with `--open-note`.
     pub scroll: bool,
+    /// `--open-day <YYYY-MM-DD>` of the diary, and `--open-calendar` over it.
+    pub day: Option<String>,
+    pub calendar: bool,
+    /// `--open-carry`, `--open-capture <text>` and `--open-release <version>`, the last one
+    /// accepted too with `--demo-make`.
+    pub carry: bool,
+    pub capture: Option<String>,
+    pub release: Option<String>,
+    pub make: bool,
 }
 
 impl QuetzalApp {
@@ -64,6 +73,8 @@ impl QuetzalApp {
         self.seed_review(&mut demo, cx);
         self.seed_canvas(&mut demo, cx);
         self.seed_board(demo.board.take(), demo.task.take(), cx);
+        self.seed_diary(&mut demo, cx);
+        self.seed_dialogs(&mut demo, cx);
         if demo.plans || demo.focus {
             let (window, plans, focus) = (self.window, demo.plans, demo.focus);
             cx.defer(move |cx| {
@@ -106,6 +117,81 @@ impl QuetzalApp {
                 }
             });
         });
+    }
+
+    /// A day of the diary.
+    fn seed_diary(&mut self, demo: &mut Demo, cx: &mut Context<Self>) {
+        let calendar = std::mem::take(&mut demo.calendar);
+        let Some(day) = demo
+            .day
+            .take()
+            .and_then(|d| eco_journal::Day::parse_iso(&d))
+        else {
+            return;
+        };
+        let window = self.window;
+        cx.defer(move |cx| {
+            // A failed update means the window is gone.
+            let _ = window.update(cx, |app, window, cx| {
+                app.show_journal_day(day, window, cx);
+                if calendar {
+                    app.toggle_calendar(super::CalendarFrom::Note, cx);
+                }
+            });
+        });
+    }
+
+    /// Quick capture and the dialogs of the diary, once what they sit on is up.
+    fn seed_dialogs(&mut self, demo: &mut Demo, cx: &mut Context<Self>) {
+        let carry = std::mem::take(&mut demo.carry);
+        let (capture, release) = (demo.capture.take(), demo.release.take());
+        let make = std::mem::take(&mut demo.make);
+        if !carry && capture.is_none() && release.is_none() {
+            return;
+        }
+        let window = self.window;
+        let pause = |cx: &gpui::AsyncApp| {
+            let settle = std::time::Duration::from_secs(2);
+            cx.background_executor().timer(settle)
+        };
+        cx.spawn(async move |_, cx| {
+            pause(cx).await;
+            // A failed update means the window is gone.
+            let _ = window.update(cx, |app, window, cx| {
+                if carry {
+                    let Some(service) = &app.service else {
+                        return;
+                    };
+                    let found =
+                        super::journal::waiting(&service.read(), super::system_day(), &app.diary());
+                    app.journal.data.carry = found;
+                    app.ask_carry(cx);
+                }
+                if let Some(text) = capture {
+                    app.open_capture(window, cx);
+                    if let Some(open) = &app.capture {
+                        open.field.update(cx, |f, cx| f.set_text(&text, cx));
+                    }
+                }
+                if release.is_some() {
+                    app.ask_release(window, cx);
+                }
+            });
+            let Some(version) = release else {
+                return;
+            };
+            pause(cx).await;
+            let _ = window.update(cx, |app, window, cx| {
+                if let Some(super::Dialog::Release(state)) = &app.dialog {
+                    let field = state.version.clone();
+                    field.update(cx, |f, cx| f.set_text(&version, cx));
+                    if make {
+                        app.confirm_dialog(window, cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// A board or the list of boards.

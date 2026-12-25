@@ -38,6 +38,27 @@ fn restart(editor: &mut Editor) {
     editor.begin();
 }
 
+/// Sends a new right angled arrow with both ends free around what is in its way. An attached one
+/// was routed when it was bound.
+fn route_free(editor: &mut Editor, id: &ElementId) {
+    let Some(Kind::Arrow(line)) = editor.scene().get(id).map(|e| &e.kind) else {
+        return;
+    };
+    let (true, None, None) = (line.elbowed, &line.start, &line.end) else {
+        return;
+    };
+    let (Some(&a), Some(&b)) = (line.points.first(), line.points.last()) else {
+        return;
+    };
+    // The bends are only worked out again when an end moves: move one, then put it back.
+    for points in [vec![a, [b[0] + 1.0, b[1]]], arrow::orthogonal(a, b)] {
+        let _ = editor.apply(Command::SetPoints {
+            id: id.clone(),
+            points,
+        });
+    }
+}
+
 /// Adds the line or arrow through `points`, attaching the ends that are on shapes.
 fn add_path(
     editor: &mut Editor,
@@ -358,6 +379,7 @@ impl Interaction {
                     }
                 });
                 if moved && seen {
+                    route_free(editor, &id);
                     editor.commit();
                     self.drawn(id);
                     return None;
@@ -513,6 +535,10 @@ impl Interaction {
             &draft.points,
             from,
         );
+        // Bends placed by hand are kept.
+        if draft.points.len() == 2 {
+            route_free(editor, &draft.id);
+        }
         editor.commit();
         self.drawn(draft.id);
     }

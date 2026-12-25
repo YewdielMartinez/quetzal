@@ -28,6 +28,7 @@ fn read(path: &Path, camera: Option<Camera>, size: [f32; 2]) -> Result<Loaded, S
             editor: Editor::new(scene, clock().1),
             disk: Arc::new(disk),
             saved: 0,
+            conversions: Vec::new(),
         },
         cache,
         camera,

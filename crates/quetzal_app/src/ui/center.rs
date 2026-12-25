@@ -32,6 +32,8 @@ impl QuetzalApp {
             self.render_plans(cx)
         } else if self.tabs.active().is_some() {
             self.render_note(window, cx)
+        } else if let Some(day) = self.journal.blank {
+            self.render_blank_day(day, window, cx)
         } else {
             self.render_empty(cx)
         };
@@ -219,6 +221,7 @@ impl QuetzalApp {
                     .gap(px(8.0))
                     .child(caption(&theme, rel_path).flex_1().min_w_0().truncate()),
             )
+            .children(self.journal_nav(cx))
             .children(self.convert_button(cx))
             .when(read_only, |d| d.child(icon(Icon::Lock, 12.0, c.muted)))
             .child(caption(&theme, status))

@@ -15,7 +15,7 @@ mod more;
 mod panel;
 mod text;
 
-const BOARD: &str = "Pizarras/a.excalidraw";
+pub(super) const BOARD: &str = "Pizarras/a.excalidraw";
 
 pub(super) fn board(cx: &mut TestAppContext) -> Rig<'_> {
     let mut rig = open(cx, &[(BOARD, Scene::new().to_json())]);

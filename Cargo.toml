@@ -13,6 +13,8 @@ quetzal_mcp = { path = "crates/quetzal_mcp" }
 quetzal_vault = { path = "crates/quetzal_vault" }
 # Shared notes format of the ecosystem (repo `terminal/eco`).
 eco_notes = { path = "../eco/crates/eco_notes" }
+# The diary: day paths and the agents' lines (same repo).
+eco_journal = { path = "../eco/crates/eco_journal" }
 # The local link between the three apps (same repo).
 eco_link = { path = "../eco/crates/eco_link" }
 # Whiteboards: the `.excalidraw` files and their hand drawn paths (same repo).

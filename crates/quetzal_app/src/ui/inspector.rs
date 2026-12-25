@@ -70,6 +70,12 @@ impl QuetzalApp {
             .flex_col()
             .gap(px(6.0))
             .p(px(12.0));
+        // A diary note puts its day first; a day without a note has nothing else.
+        let day = self.day_sections(cx);
+        if !day.is_empty() {
+            // Air between the day and what follows about the note.
+            panel = panel.children(day).child(div().flex_none().h(px(6.0)));
+        }
         match self.context.clone() {
             Some(context) => {
                 if context.review.is_some() {
@@ -81,6 +87,7 @@ impl QuetzalApp {
                     panel = panel.child(child);
                 }
             }
+            None if self.journal.blank.is_some() => {}
             None => {
                 panel = panel.child(caption(
                     &theme,

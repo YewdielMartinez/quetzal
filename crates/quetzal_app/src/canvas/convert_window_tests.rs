@@ -69,6 +69,10 @@ fn rig<'a>(cx: &'a mut TestAppContext, elements: Vec<Element>, more: &[(&str, &s
     let mut files = vec![(BOARD, board(elements))];
     files.extend(more.iter().map(|(n, t)| (*n, (*t).to_string())));
     let mut rig = open(cx, &files);
+    // Nothing goes to the user's recycle bin.
+    rig.app.update(rig.cx, |app, _| {
+        app.canvas.recycle = |path| std::fs::remove_file(path);
+    });
     rig.show(BOARD);
     until(&rig.app, rig.cx, |app| !app.board_index.is_empty());
     rig
@@ -203,9 +207,11 @@ fn selected_shapes_become_tasks_with_links_and_dependencies(cx: &mut TestAppCont
     assert!(rig.link_of("b").is_some() && rig.link_of("c").is_none());
     rig.wait_file(BOARD, "quetzal://task/");
 
-    // One step takes both links away; the tasks stay.
-    rig.keys("ctrl-z");
+    // Links removed by hand: the tasks stay.
+    rig.unlink("a");
+    rig.unlink("b");
     assert!(rig.link_of("a").is_none() && rig.link_of("b").is_none());
+    rig.settle_tasks();
     assert_eq!(rig.tasks().len(), 2);
     rig.wait_until_indexed(2);
     rig.preview();
@@ -215,7 +221,9 @@ fn selected_shapes_become_tasks_with_links_and_dependencies(cx: &mut TestAppCont
     rig.cancel();
 
     // With the links back, nothing is created twice.
-    rig.keys("ctrl-shift-z");
+    rig.keys("ctrl-z ctrl-z");
+    rig.settle_tasks();
+    assert_eq!(rig.tasks().len(), 2);
     rig.preview();
     let again = rig.statuses();
     assert_eq!(again[0].1, Status::Created);
@@ -429,4 +437,208 @@ fn a_new_task_can_wait_for_one_that_exists(cx: &mut TestAppContext) {
     let made = rig.read("Tareas/Después.md");
     assert!(made.contains("blocked-by: [\"[[Antes]]\"]"), "{made}");
     assert_eq!(rig.read("Tareas/Antes.md"), task);
+}
+
+impl Rig<'_> {
+    fn unlink(&mut self, id: &str) {
+        let id = id.into();
+        self.app.update(self.cx, |app, cx| {
+            app.canvas
+                .view
+                .update(cx, |view, cx| view.set_link(id, None, cx));
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// Waits for what the folder of the tasks was asked to do.
+    fn settle_tasks(&mut self) {
+        let dir = self.vault.join("Tareas");
+        self.cx.run_until_parked();
+        let done = self
+            .app
+            .update(self.cx, |app, _| app.tasks.writers.run(&dir, |_| ()));
+        futures::executor::block_on(done).unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.keys(keys);
+        self.settle_tasks();
+    }
+
+    fn contents(&mut self) -> Vec<(String, String)> {
+        self.tasks()
+            .into_iter()
+            .map(|name| {
+                let text = self.read(&format!("Tareas/{name}"));
+                (name, text)
+            })
+            .collect()
+    }
+
+    fn last_notice(&mut self) -> String {
+        self.app
+            .read_with(self.cx, |app, _| app.notice.clone().unwrap_or_default())
+    }
+
+    fn append(&mut self, name: &str, more: &str) {
+        let path = self.vault.join("Tareas").join(name);
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str(more);
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn converted(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = rig(cx, three(), &[]);
+    rig.preview();
+    rig.confirm_convert();
+    assert_eq!(rig.tasks(), ["Construir.md", "Diseñar.md", "Probar.md"]);
+    rig
+}
+
+#[gpui::test]
+fn undo_removes_the_tasks_and_redo_writes_them_again(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    let made = rig.contents();
+    rig.press("ctrl-z");
+    assert!(rig.tasks().is_empty(), "{:?}", rig.tasks());
+    assert!(rig.link_of("a").is_none());
+    rig.press("ctrl-shift-z");
+    assert_eq!(rig.contents(), made);
+    assert!(rig.link_of("a").is_some());
+    rig.press("ctrl-z");
+    assert!(rig.tasks().is_empty());
+}
+
+#[gpui::test]
+fn a_changed_task_stays_and_the_notice_says_so(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    rig.append("Probar.md", "a mano\n");
+    let changed = rig.read("Tareas/Probar.md");
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks(), ["Probar.md"]);
+    let said = rig.last_notice();
+    assert_eq!(said, "Se conservó 1 tarea: cambió desde que se creó.");
+    rig.press("ctrl-shift-z");
+    assert_eq!(rig.tasks().len(), 3);
+    assert_eq!(rig.read("Tareas/Probar.md"), changed);
+}
+
+#[gpui::test]
+fn what_stays_keeps_its_blockers(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    let outside =
+        "---\ntype: task\nid: t-fuera1\nstatus: todo\nblocked-by: [\"[[Probar]]\"]\n---\n";
+    std::fs::write(rig.vault.join("Tareas/Fuera.md"), outside).unwrap();
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks(), ["Fuera.md", "Probar.md"]);
+    assert_eq!(
+        rig.last_notice(),
+        "Se conservó 1 tarea: bloquea otra tarea."
+    );
+    assert_eq!(rig.read("Tareas/Fuera.md"), outside);
+    rig.press("ctrl-shift-z");
+
+    // `Construir` waits for `Diseñar`, so it keeps it when it stays itself.
+    std::fs::remove_file(rig.vault.join("Tareas/Fuera.md")).unwrap();
+    rig.append("Construir.md", "a mano\n");
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks(), ["Construir.md", "Diseñar.md"]);
+    assert_eq!(
+        rig.last_notice(),
+        "Se conservaron 2 tareas: 1 cambió desde que se creó, 1 bloquea otra tarea."
+    );
+}
+
+#[gpui::test]
+fn undoing_something_else_keeps_the_tasks(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    rig.app.update(rig.cx, |app, cx| {
+        app.canvas.view.update(cx, |view, cx| {
+            let more = Command::Add(boxed("z", 600.0, "Otra", None));
+            view.apply(more, cx).unwrap();
+        });
+    });
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks().len(), 3);
+    rig.press("ctrl-shift-z");
+    assert_eq!(rig.tasks().len(), 3);
+    rig.unlink("a");
+    rig.settle_tasks();
+    assert_eq!(rig.tasks().len(), 3);
+    // The removal, the figure, and only then the conversion.
+    rig.press("ctrl-z");
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks().len(), 3);
+    rig.press("ctrl-z");
+    assert!(rig.tasks().is_empty());
+}
+
+#[gpui::test]
+fn tasks_of_list_lines_go_too(cx: &mut TestAppContext) {
+    let rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 160.0,
+        h: 60.0,
+    };
+    let list = Element::new("l".into(), Kind::Text(Text::new("- Uno\n- Dos")), rect);
+    let mut rig = rig(cx, vec![list], &[]);
+    rig.preview();
+    rig.confirm_convert();
+    assert_eq!(rig.tasks(), ["Dos.md", "Uno.md"]);
+    rig.press("ctrl-z");
+    assert!(rig.tasks().is_empty());
+    rig.press("ctrl-shift-z");
+    assert_eq!(rig.tasks(), ["Dos.md", "Uno.md"]);
+}
+
+#[gpui::test]
+fn quick_undo_and_redo_end_in_the_right_state(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    let made = rig.contents();
+    rig.press("ctrl-z ctrl-shift-z ctrl-z");
+    assert!(rig.tasks().is_empty());
+    rig.press("ctrl-shift-z ctrl-z ctrl-shift-z");
+    assert_eq!(rig.contents(), made);
+}
+
+#[gpui::test]
+fn a_redo_never_writes_over_a_file(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    rig.press("ctrl-z");
+    std::fs::write(rig.vault.join("Tareas/Probar.md"), "otra cosa").unwrap();
+    rig.press("ctrl-shift-z");
+    assert_eq!(rig.tasks().len(), 3);
+    assert_eq!(rig.read("Tareas/Probar.md"), "otra cosa");
+    assert!(
+        rig.last_notice().contains("no se volvió a crear"),
+        "{}",
+        rig.last_notice()
+    );
+    rig.press("ctrl-z");
+    assert_eq!(rig.read("Tareas/Probar.md"), "otra cosa");
+}
+
+#[gpui::test]
+fn a_board_closed_meanwhile_forgets_the_tasks(cx: &mut TestAppContext) {
+    let mut rig = converted(cx);
+    rig.wait_file(BOARD, "quetzal://task/");
+    rig.app.update(rig.cx, |app, cx| {
+        app.canvas.view.update(cx, |view, cx| {
+            assert!(view.flush(cx));
+            view.close(cx);
+        });
+    });
+    rig.show(BOARD);
+    for _ in 0..500 {
+        rig.cx.run_until_parked();
+        if rig.view(|v| v.editor().is_some()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    rig.press("ctrl-z");
+    assert_eq!(rig.tasks().len(), 3);
 }
